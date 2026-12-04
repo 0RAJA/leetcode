@@ -1396,8 +1396,35 @@ body:has(.reader[open]) {
   min-height: 220px;
 }
 
-#notes-panel {
-  padding: 30px 34px;
+.solution-notes {
+  padding: 26px 34px 30px;
+}
+
+.reader-section-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin-bottom: 16px;
+}
+
+.reader-section-heading h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 650;
+}
+
+.reader-section-heading .text-button {
+  color: var(--accent);
+  font-size: 13px;
+}
+
+.solution-code-heading {
+  margin: 0;
+  padding: 20px 34px 12px;
+  border-top: 1px solid var(--line);
 }
 
 .note-entry + .note-entry {
@@ -1443,6 +1470,24 @@ body:has(.reader[open]) {
 .note-prose p {
   margin: 12px 0;
   white-space: pre-wrap;
+}
+
+.note-prose li {
+  white-space: pre-line;
+}
+
+.note-table-wrap {
+  overflow-x: auto;
+}
+
+.note-prose table {
+  border-collapse: collapse;
+}
+
+.note-prose :is(th, td) {
+  padding: 4px 10px;
+  text-align: start;
+  border: 1px solid var(--line);
 }
 
 .note-prose h4 {
@@ -1497,51 +1542,95 @@ body:has(.reader[open]) {
   margin: 0 0 20px;
 }
 
-.recall-box {
-  margin: 28px 34px;
-  padding: 26px 28px;
-  border: 1px solid var(--accent-line);
-  border-radius: 8px;
-  background: #f6f9ff;
-  color: #4b5c76;
-  font-size: 15px;
-  line-height: 1.9;
+#problem-panel {
+  container-type: inline-size;
 }
 
-.recall-box .eyebrow {
-  color: var(--accent);
-  font-size: 11px;
+.problem-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 24px;
+  padding: 26px 34px 30px;
+}
+
+@container (min-width: 640px) {
+  .problem-overview {
+    grid-template-columns: minmax(0, 1fr) minmax(190px, 26%);
+    gap: 30px;
+  }
+}
+
+#statement-body {
+  max-width: 76ch;
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 15px;
+  line-height: 1.85;
+}
+
+#statement-body p {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+}
+
+#statement-body h4 {
+  margin: 18px 0 8px;
+  font-size: 14px;
+}
+
+.statement-empty {
+  color: var(--muted);
+}
+
+.recall-box {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.recall-box h3, .recall-box label {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 .recall-box h3 {
-  margin: 8px 0 14px;
-  color: var(--ink);
-  font-size: 21px;
-  font-weight: 600;
-  line-height: 1.6;
+  margin: 0 0 8px;
+  font-size: 15px;
 }
 
 .recall-box p {
-  margin: 8px 0;
+  margin: 0 0 12px;
 }
 
-.recall-box ol {
-  margin: 18px 0;
-  padding-left: 21px;
+.recall-box label {
+  display: block;
+  margin-bottom: 4px;
 }
 
-.recall-box li + li {
-  margin-top: 7px;
+.recall-box textarea {
+  display: block;
+  resize: vertical;
+  width: 100%;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--ink);
+  background: var(--white);
+  font: inherit;
 }
 
-.recall-box .hero-actions {
-  flex-wrap: wrap;
-  gap: 8px 16px;
-  margin-top: 22px;
+.recall-box .recall-draft-status {
+  margin: 6px 0 4px;
+  font-size: 11px;
 }
 
-.recall-box .primary-button, .recall-box .secondary-button {
-  font-size: 13px;
+.recall-box .text-button {
+  color: var(--accent);
 }
 
 .detail-content > .recall-actions {
@@ -2087,21 +2176,17 @@ body:has(.reader[open]) {
     font-size: 13px;
   }
 
-  #notes-panel {
+  .problem-overview, .solution-notes {
     padding: 24px 20px;
+  }
+
+  .solution-code-heading {
+    padding-right: 20px;
+    padding-left: 20px;
   }
 
   .note-prose {
     font-size: 15px;
-  }
-
-  .recall-box {
-    margin: 22px 20px;
-    padding: 20px;
-  }
-
-  .recall-box h3 {
-    font-size: 18px;
   }
 
   .detail-content > .recall-actions, .related-problems {

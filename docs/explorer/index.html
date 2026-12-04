@@ -71,18 +71,41 @@
       </div>
       <div class="detail-heading"><div><h2 id="detail-title" tabindex="-1"></h2><div id="detail-tags" class="detail-tags"></div></div><button type="button" id="detail-review" class="secondary-button"></button></div>
       <div class="reader-tabline"><div role="tablist" aria-label="题目内容" class="detail-tabs">
-          <button type="button" id="recall-tab" role="tab" aria-controls="recall-panel" aria-selected="true">先回忆</button>
-          <button type="button" id="notes-tab" role="tab" aria-controls="notes-panel" aria-selected="false" tabindex="-1">思路笔记 <span id="detail-note-count"></span></button>
-          <button type="button" id="code-tab" role="tab" aria-controls="code-panel" aria-selected="false" tabindex="-1">Go 题解 <span id="detail-source-count"></span></button>
+          <button type="button" id="problem-tab" role="tab" aria-controls="problem-panel" aria-selected="true">题目</button>
+          <button type="button" id="solution-tab" role="tab" aria-controls="solution-panel" aria-selected="false" tabindex="-1">题解</button>
       </div><button type="button" id="toggle-reader-outline" class="text-button" aria-expanded="false" aria-controls="reader-outline">本轮题目 <span id="outline-count"></span> ≡</button></div>
     </header>
     <div class="detail-layout">
       <div class="detail-content" id="reader-scroll">
-        <section id="recall-panel" role="tabpanel" aria-labelledby="recall-tab">
-          <div class="recall-box"><p class="eyebrow">先给自己一次独立尝试</p><h3 id="recall-focus">这道题的关键状态和边界是什么？</h3><p id="recall-route"></p><ol><li>打开原题，先说出解题思路和复杂度。</li><li>想想循环不变量、状态转移或终止条件。</li><li>拿一个边界例子验证，再看自己的实现。</li></ol><div class="hero-actions"><a id="recall-problem-link" class="primary-button" target="_blank" rel="noopener noreferrer">打开原题 ↗</a><button type="button" id="reveal-notes" class="secondary-button">看思路提示</button><button type="button" id="reveal-code" class="text-button">直接看 Go 题解 →</button></div></div>
+        <section id="problem-panel" role="tabpanel" aria-labelledby="problem-tab">
+          <div class="problem-overview">
+            <section class="problem-statement" aria-labelledby="statement-title">
+              <div class="reader-section-heading">
+                <h3 id="statement-title">题目说明</h3>
+                <a id="statement-link" class="text-button" target="_blank" rel="noopener noreferrer" hidden>查看原题 ↗</a>
+              </div>
+              <div id="statement-body"></div>
+            </section>
+            <aside class="recall-box" aria-labelledby="recall-title">
+              <h3 id="recall-title">回忆与思考</h3>
+              <p id="recall-focus"></p>
+              <label for="recall-draft">随手记</label>
+              <textarea id="recall-draft" rows="4" maxlength="1000" placeholder="先记下想到的解法、边界或疑问。"></textarea>
+              <p id="recall-draft-status" class="recall-draft-status" role="status">仅保存在当前浏览器。</p>
+              <button type="button" id="reveal-solution" class="text-button">看思路与题解 →</button>
+            </aside>
+          </div>
         </section>
-        <section id="notes-panel" role="tabpanel" aria-labelledby="notes-tab" hidden></section>
-        <section id="code-panel" role="tabpanel" aria-labelledby="code-tab" hidden><div class="code-toolbar"><label for="source-select">题解版本</label><select id="source-select"></select><div class="code-actions"><button type="button" id="wrap-code" class="text-button" aria-pressed="false">自动换行</button><button type="button" id="copy-code" class="text-button">复制代码</button></div></div><pre class="source-code" tabindex="0" aria-label="Go 题解代码"><code id="source-code" class="language-go"></code></pre><p id="source-path" class="source-path"></p></section>
+        <section id="solution-panel" role="tabpanel" aria-labelledby="solution-tab" hidden>
+          <section class="solution-notes" aria-labelledby="solution-notes-title">
+            <div class="reader-section-heading"><h3 id="solution-notes-title">思路笔记</h3><a href="#code-panel" id="jump-to-code" class="text-button">跳到 Go 题解 ↓</a></div>
+            <div id="notes-panel"></div>
+          </section>
+          <section id="code-panel" aria-labelledby="solution-code-title">
+            <div class="reader-section-heading solution-code-heading"><h3 id="solution-code-title" tabindex="-1">Go 题解</h3></div>
+            <div class="code-toolbar"><label for="source-select">题解版本</label><select id="source-select"></select><div class="code-actions"><button type="button" id="wrap-code" class="text-button" aria-pressed="false">自动换行</button><button type="button" id="copy-code" class="text-button">复制代码</button></div></div><pre class="source-code" tabindex="0" aria-label="Go 题解代码"><code id="source-code" class="language-go"></code></pre><p id="source-path" class="source-path"></p>
+          </section>
+        </section>
         <div class="recall-actions"><span>尝试后自评</span><button type="button" id="rate-again" class="secondary-button">需要再练</button><button type="button" id="rate-recalled" class="secondary-button">能独立写出</button><button type="button" id="clear-rating" class="text-button" hidden>清除此题自评</button><p id="review-result" role="status"></p></div>
         <section class="related-problems" aria-labelledby="related-title"><h3 id="related-title">接着比较什么</h3><div id="related-problems"></div></section>
       </div>

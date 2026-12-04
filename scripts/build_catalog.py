@@ -138,6 +138,30 @@ def extract_code(source):
     return code.strip()
 
 
+def extract_statement(source):
+    """Read the editor's leading problem comment, never solution comments."""
+    package = re.search(r"^package\s+\w+", source, re.MULTILINE)
+    if not package:
+        return ""
+    lines = []
+    for line in source[:package.start()].strip().splitlines():
+        comment = re.fullmatch(r"// ?(.*)", line)
+        if not line.strip():
+            lines.append("")
+        elif not comment:
+            return ""
+        elif re.match(r"Related Topics\b", comment[1]):
+            break
+        else:
+            lines.append(comment[1].rstrip())
+    text = "\n".join(lines).strip()
+    # Do not mistake a copyright header or an ordinary Go comment for a problem.
+    if not re.search(r"^(?:示例\s*\d*|提示|约束|Example\s*\d*|Constraints)\s*[:：]",
+                     text, re.MULTILINE | re.IGNORECASE):
+        return ""
+    return re.sub(r"\n{3,}", "\n\n", text)
+
+
 def note_entries(markdown):
     """Read top-level numbered notes, leaving nested lists/code blocks intact."""
     section = "刷题笔记"
@@ -154,7 +178,9 @@ def note_entries(markdown):
                 yield entry_section, textwrap.dedent("\n".join(lines)).strip()
             lines = []
         if heading:
-            section = heading.group(1)
+            # A section heading can link to its practice list; keep the visible
+            # label so generated notes link back to the rendered README anchor.
+            section = re.sub(r"^\[([^\]]+)\]\(https?://[^\s)]+\)$", r"\1", heading.group(1))
         elif numbered:
             entry_section = section
             lines = [numbered.group(1)]
@@ -274,6 +300,11 @@ def build_catalog(root, paths=None):
             "topics": [], "url": url, "active": False, "sources": [], "notes": [],
         })
         kind = "archive" if archived else "current"
+        if (current or archived) and ("statement" not in problem or
+                                      (current and problem["statement"]["kind"] == "archive")):
+            statement = extract_statement(source)
+            if statement:
+                problem["statement"] = {"text": statement, "path": path, "kind": kind}
         problem["active"] = problem["active"] or kind == "current"
         topics = extract_topics(source) + (custom or {}).get("topics", [])
         problem["topics"] = sorted(set(problem["topics"] + topics))

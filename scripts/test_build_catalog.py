@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 import build_catalog as catalog
+import pre_commit
 
 
 def question(internal, frontend, title, level=2, slug="example"):
@@ -30,6 +31,15 @@ METADATA = [
 
 
 class CatalogIdentityTests(unittest.TestCase):
+    def test_statement_stops_before_editor_metadata_and_solution(self):
+        source = ("// 找到目标值。\n//\n//\n// 示例 1：\n// 输入：nums = [1]\n"
+                  "// Related Topics 数组\n// 插件附加信息\n\npackage p0792\n"
+                  "// 题解注释\nfunc search() {}\n")
+        self.assertEqual(catalog.extract_statement(source), "找到目标值。\n\n示例 1：\n输入：nums = [1]")
+        self.assertTrue(catalog.extract_code(source).startswith("package p0792"))
+        self.assertNotIn("示例", catalog.extract_code(source))
+        self.assertEqual(catalog.extract_statement("// 普通文件注释\npackage p\n// 示例：实现细节"), "")
+
     def test_compound_topic_names_stay_together(self):
         self.assertEqual(
             catalog.extract_topics("// Related Topics 数组 0-1 背包 树形 DP Floyd 算法 Brute-Force Search 👍 100"),
@@ -102,10 +112,26 @@ class CatalogIdentityTests(unittest.TestCase):
             "704",
         )
 
+    def test_linked_route_heading_uses_its_visible_label(self):
+        markdown = "# [top 100](https://leetcode.cn/problem-list/2cktkvj/)\n\n1. 704 二分查找\n"
+        self.assertEqual(list(catalog.note_entries(markdown)), [("top 100", "704 二分查找")])
+
+    def test_historical_route_diagnostic_still_distinguishes_content_edits(self):
+        def key(text):
+            return pre_commit.Diagnostic("ERROR", pre_commit.ROUTE, 1, "笔记未收录：题解缺失", text).key()
+
+        old = "47 全排列 II\n    // 保留原句\n    //  - 保留步骤"
+        self.assertEqual(key(old), key("47 全排列 II\n\n    保留原句\n\n    - 保留步骤"))
+        self.assertEqual(key("47 全排列 II\n    // 保留原句\n    //\t保留步骤"),
+                         key("47 全排列 II\n    保留原句\n    - 保留步骤"))
+        self.assertNotEqual(key(old), key("47 全排列 II\n    改写原句\n    - 保留步骤"))
+
     def test_code_fences_do_not_create_false_notes_or_sections(self):
         markdown = (
             "# 数组\n\n1. 704 二分查找\n"
-            "   维护左右边界\n"
+            "   维护左右边界\n\n"
+            "   1. 初始化边界\n"
+            "   2. 更新边界\n\n"
             "   ```text\n"
             "2. 763 这行只是代码内容\n"
             "# 这个标题也在代码里面\n"
@@ -116,6 +142,7 @@ class CatalogIdentityTests(unittest.TestCase):
         entries = list(catalog.note_entries(markdown))
         self.assertEqual(len(entries), 2)
         self.assertEqual([section for section, _ in entries], ["数组", "数组"])
+        self.assertIn("   2. 更新边界", entries[0][1])
         self.assertIn("# 这个标题也在代码里面", entries[0][1])
         self.assertIn("2. 763 这行只是代码内容", entries[0][1])
         self.assertTrue(entries[1][1].startswith("763 划分字母区间"))
@@ -199,6 +226,18 @@ class CatalogIntegrationTests(unittest.TestCase):
         self.assertEqual(problem["notes"][0]["anchor"], "数组")
         self.assertEqual(problem["url"], "https://leetcode.cn/problems/binary-search/")
         self.assertNotIn("status", problem)
+
+    def test_statement_prefers_current_source_and_allows_missing_content(self):
+        current = "leetcode/editor/cn/p0792/solution.go"
+        self.write(current, "// 当前题面\n// 示例 1：输入为 3\npackage p0792\n")
+        self.write("leetcode/editor/cn/_legacy/root/[704]二分查找.go",
+                   "// 历史题面\n// 示例 1：输入为 2\npackage main\n")
+        self.write("leetcode/editor/cn/p0768/solution.go", "package p0768\n")
+        problems = {p["id"]: p for p in self.build()["problems"]}
+        self.assertEqual(problems["704"]["statement"], {
+            "text": "当前题面\n示例 1：输入为 3", "path": current, "kind": "current",
+        })
+        self.assertNotIn("statement", problems["763"])
 
     def test_kamacoder_note_58_does_not_attach_to_leetcode_58(self):
         self.write("2026/intervalsum/solution.go", "package intervalsum\n")

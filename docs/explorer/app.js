@@ -35,7 +35,10 @@
   };
   let reviews = new Set();
   let currentProblem = null;
-  let currentTab = "recall";
+  const readerTabs = ["problem", "solution"];
+  const recallDraftPrefix = "raja-leetcode-recall-draft-v1:";
+  const recallDrafts = new Map();
+  let currentTab = "problem";
   let problemTrail = [];
   let readingSequence = { ids: [], label: "" };
   let readerExpanded = false;
@@ -289,9 +292,80 @@
     render();
   }
 
-  // Notes stay actual repository text. Only inline code and fenced blocks are formatted.
+  // Build the supported Markdown elements as DOM nodes, never raw HTML.
   function appendInline(parent, text) {
-    for (const part of text.split(/(`[^`]+`)/g)) parent.append(part.startsWith("`") && part.endsWith("`") ? element("code", "", part.slice(1, -1)) : document.createTextNode(part));
+    for (const part of text.split(/(`[^`]+`|\*\*[^*\n]+\*\*)/g)) {
+      if (/^`[^`]+`$/.test(part)) parent.append(element("code", "", part.slice(1, -1)));
+      else if (/^\*\*[^*\n]+\*\*$/.test(part)) parent.append(element("strong", "", part.slice(2, -2)));
+      else parent.append(document.createTextNode(part.replace(/\\\./g, ".")));
+    }
+  }
+  function noteList(lines) {
+    const marker = /^( *)(?:(\d+)\.|([-*+]))( +)(.*)$/;
+    if (!marker.test(lines[0])) return null;
+    const root = document.createDocumentFragment();
+    const levels = [];
+    for (const line of lines) {
+      const match = line.match(marker);
+      const indent = line.match(/^ */)[0].length;
+      if (!match) {
+        const level = levels.at(-1);
+        if (!level?.item || indent < level.contentIndent) return null;
+        appendInline(level.item, "\n" + line.trim());
+        continue;
+      }
+      const [, , ordinal, bullet, spacing, text] = match;
+      const tag = ordinal ? "ol" : "ul";
+      while (levels.length && levels.at(-1).indent > indent) levels.pop();
+      if (levels.at(-1)?.indent === indent && levels.at(-1).tag !== tag) levels.pop();
+      let level = levels.at(-1);
+      if (!level || level.indent !== indent) {
+        if (level && indent < level.contentIndent) return null;
+        const list = element(tag);
+        if (ordinal) list.start = Number(ordinal);
+        (level?.item || root).append(list);
+        level = { indent, tag, list };
+        levels.push(level);
+      }
+      const item = element("li");
+      appendInline(item, text);
+      level.list.append(item);
+      level.item = item;
+      level.contentIndent = indent + (ordinal ? ordinal.length + 1 : bullet.length) + spacing.length;
+    }
+    return root;
+  }
+  function noteParagraph(rawLines) {
+    const list = noteList(rawLines);
+    if (list) return list;
+    const lines = rawLines.map(line => line.trim());
+    const [header, separator, ...rows] = lines.map(line =>
+      /^\|.*\|$/.test(line) ? line.slice(1, -1).split("|").map(cell => cell.trim()) : []);
+    if (header.length > 1 && separator?.length === header.length &&
+        separator.every(cell => /^:?-{3,}:?$/.test(cell)) && rows.every(row => row.length === header.length)) {
+      const wrapper = element("div", "note-table-wrap");
+      const table = element("table");
+      const head = element("thead");
+      const body = element("tbody");
+      const makeRow = (values, tag) => {
+        const row = element("tr");
+        for (const value of values) {
+          const cell = element(tag);
+          if (tag === "th") cell.scope = "col";
+          appendInline(cell, value);
+          row.append(cell);
+        }
+        return row;
+      };
+      head.append(makeRow(header, "th"));
+      for (const row of rows) body.append(makeRow(row, "td"));
+      table.append(head, body);
+      wrapper.append(table);
+      return wrapper;
+    }
+    const p = element("p");
+    appendInline(p, lines.join("\n"));
+    return p;
   }
   function highlightCode(node, text, language = "go") {
     node.textContent = text;
@@ -303,13 +377,12 @@
     const container = element("div", "note-prose");
     let inCode = false;
     let codeLanguage = "go";
+    let codeIndent = 0;
     let code = [];
     let paragraph = [];
     const flushParagraph = () => {
       if (!paragraph.length) return;
-      const p = element("p");
-      appendInline(p, paragraph.join("\n"));
-      container.append(p);
+      container.append(noteParagraph(paragraph));
       paragraph = [];
     };
     const flushCode = () => {
@@ -326,24 +399,59 @@
         flushParagraph();
         if (inCode) flushCode();
         else {
+          codeIndent = line.match(/^ */)[0].length;
           const language = line.trim().slice(3).trim().toLowerCase();
           codeLanguage = !language ? "go" : /^[\w+-]+$/.test(language) ? language : "plaintext";
         }
         inCode = !inCode; continue;
       }
-      if (inCode) { code.push(line.replace(/^ {4}/, "")); continue; }
-      line = line.trim().replace(/^\/\/\s?/, "");
-      if (!line) { flushParagraph(); continue; }
-      if (/^#{1,5}\s/.test(line)) { flushParagraph(); container.append(element("h4", "", line.replace(/^#+\s*/, ""))); }
+      if (inCode) { code.push(line.slice(Math.min(codeIndent, line.match(/^ */)[0].length))); continue; }
+      line = line.replace(/^(\s*)\/\/\s?/, "$1");
+      const value = line.trim();
+      if (!value) { flushParagraph(); continue; }
+      if (/^#{1,5}\s/.test(value)) { flushParagraph(); container.append(element("h4", "", value.replace(/^#+\s*/, ""))); }
       else paragraph.push(line);
     }
     flushParagraph();
     if (inCode || code.length) flushCode();
     return container;
   }
+  function renderStatement(problem) {
+    const body = $("statement-body");
+    body.replaceChildren();
+    const text = problem.statement?.text;
+    if (!text) {
+      const fallback = safeExternal(problem.url) ? "可通过原题链接查看平台上的说明。" : "";
+      body.append(element("p", "statement-empty", "仓库里没有这道题的题面。" + fallback));
+      return;
+    }
+    let paragraph = [];
+    const flush = () => {
+      if (paragraph.length) body.append(element("p", "", paragraph.join("\n")));
+      paragraph = [];
+    };
+    for (const line of text.split("\n")) {
+      const part = line.match(/^((?:示例\s*\d*|提示|约束|Example\s*\d*|Constraints))\s*[:：]\s*(.*)$/i);
+      if (part) {
+        flush();
+        body.append(element("h4", "", part[1]));
+        if (part[2]) paragraph.push(part[2]);
+      } else if (line.trim()) paragraph.push(line);
+      else flush();
+    }
+    flush();
+  }
+  function loadRecallDraft(id) {
+    if (!recallDrafts.has(id)) {
+      try { recallDrafts.set(id, (localStorage.getItem(recallDraftPrefix + id) || "").slice(0, 1000)); }
+      catch (_) { recallDrafts.set(id, ""); }
+    }
+    $("recall-draft").value = recallDrafts.get(id);
+    $("recall-draft-status").textContent = "仅保存在当前浏览器。";
+  }
   function showTab(tab) {
     currentTab = tab;
-    for (const name of ["recall", "notes", "code"]) {
+    for (const name of readerTabs) {
       const selected = name === tab;
       $(`${name}-tab`).setAttribute("aria-selected", String(selected));
       $(`${name}-tab`).tabIndex = selected ? 0 : -1;
@@ -366,7 +474,6 @@
     $("source-code").parentElement.scrollTop = 0;
     $("source-code").parentElement.scrollLeft = 0;
     $("source-path").textContent = source.path;
-    $("reader-scroll").scrollTop = 0;
   }
   function sequenceFor(id, pathId) {
     const path = paths.find((item) => item.id === pathId);
@@ -413,7 +520,7 @@
   function navigateReading(id) {
     if (!id || id === currentProblem?.id) return;
     problemTrail.push(currentReadingPosition());
-    openProblem(id, { tab: currentTab, keepTrail: true, sequence: readingSequence });
+    openProblem(id, { keepTrail: true, sequence: readingSequence });
   }
   function adjacentProblem(offset) {
     if (!currentProblem) return;
@@ -450,7 +557,7 @@
     saveReviews(); render(); renderAttempt();
     setBookmarkButton($("detail-review"), currentProblem, true);
   }
-  function openProblem(id, { updateHash = true, tab = "recall", keepTrail = false, sequence = null, pathId, sourceIndex = 0, scrollTop = 0 } = {}) {
+  function openProblem(id, { updateHash = true, tab = "problem", keepTrail = false, sequence = null, pathId, sourceIndex = 0, scrollTop = 0 } = {}) {
     const problem = byId.get(id);
     if (!problem) return;
     if (!keepTrail) problemTrail = [];
@@ -464,17 +571,13 @@
     tags.replaceChildren(element("span", `difficulty ${difficultyClass(problem.difficulty)}`, problem.difficulty));
     for (const topic of problem.topics) tags.append(element("span", "topic-tag", topic));
     setBookmarkButton($("detail-review"), problem, true);
-    $("detail-note-count").textContent = String(problem.notes.length);
-    $("detail-source-count").textContent = String(problem.sources.length);
+    renderStatement(problem);
+    loadRecallDraft(id);
     const notes = $("notes-panel");
     notes.replaceChildren();
     if (!problem.notes.length) {
       const empty = element("div", "note-empty");
       empty.append(element("h3", "", "思路，等下次回顾时补上。"), element("p", "", "这道题已有代码，暂时没有找到关联的思路笔记。可以先读自己的实现，再把关键思路和易错点记回仓库。"));
-      const button = element("button", "secondary-button", "先看 Go 题解 →");
-      button.type = "button";
-      button.addEventListener("click", () => { showTab("code"); $("code-tab").focus(); });
-      empty.append(button);
       notes.append(empty);
     }
     for (const note of problem.notes) {
@@ -492,11 +595,10 @@
     const external = safeExternal(problem.url);
     $("detail-problem-link").hidden = !external;
     if (external) $("detail-problem-link").href = external; else $("detail-problem-link").removeAttribute("href");
-    $("recall-problem-link").hidden = !external;
-    if (external) $("recall-problem-link").href = external; else $("recall-problem-link").removeAttribute("href");
+    $("statement-link").hidden = !external;
+    if (external) $("statement-link").href = external; else $("statement-link").removeAttribute("href");
     const route = paths.find((path) => path.steps.some((step) => step.id === id));
-    $("recall-focus").textContent = route ? route.steps.find((step) => step.id === id).focus : "先说清楚：为什么选这个解法，边界在哪里？";
-    $("recall-route").textContent = route ? `本次复习线索：${route.title}` : `可从 ${problem.topics.join("、")} 的角度识别题型，再检查这个方法成立的条件。`;
+    $("recall-focus").textContent = route ? route.steps.find((step) => step.id === id).focus : "先用自己的话说说：你会怎么解，最容易漏掉哪个边界？";
     const resources = $("detail-resources");
     resources.replaceChildren();
     problem.sources.forEach((source, index) => {
@@ -567,11 +669,27 @@
     const bounds = $("problem-dialog").getBoundingClientRect();
     if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) $("problem-dialog").close();
   });
-  $("recall-tab").addEventListener("click", () => showTab("recall"));
-  $("notes-tab").addEventListener("click", () => showTab("notes"));
-  $("code-tab").addEventListener("click", () => showTab("code"));
-  $("reveal-notes").addEventListener("click", () => { showTab("notes"); $("notes-tab").focus(); });
-  $("reveal-code").addEventListener("click", () => { showTab("code"); $("code-tab").focus(); });
+  for (const tab of readerTabs) $(`${tab}-tab`).addEventListener("click", () => showTab(tab));
+  $("reveal-solution").addEventListener("click", () => { showTab("solution"); $("solution-tab").focus(); });
+  $("jump-to-code").addEventListener("click", event => {
+    event.preventDefault();
+    const heading = $("solution-code-title");
+    heading.scrollIntoView({ block: "start" });
+    heading.focus({ preventScroll: true });
+  });
+  $("recall-draft").addEventListener("input", event => {
+    if (!currentProblem) return;
+    const value = event.target.value;
+    const key = recallDraftPrefix + currentProblem.id;
+    recallDrafts.set(currentProblem.id, value);
+    try {
+      if (value) localStorage.setItem(key, value);
+      else localStorage.removeItem(key);
+      $("recall-draft-status").textContent = "仅保存在当前浏览器。";
+    } catch (_) {
+      $("recall-draft-status").textContent = "当前浏览器无法保存，内容仅保留在本次页面。";
+    }
+  });
   $("rate-again").addEventListener("click", () => rateAttempt("needs-practice"));
   $("rate-recalled").addEventListener("click", () => rateAttempt("recalled"));
   $("clear-rating").addEventListener("click", () => {
@@ -584,8 +702,8 @@
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
     event.preventDefault();
-    const tabs = ["recall", "notes", "code"];
-    const tab = event.key === "Home" ? tabs[0] : event.key === "End" ? tabs[2] : tabs[(tabs.indexOf(currentTab) + (event.key === "ArrowLeft" ? 2 : 1)) % 3];
+    const tab = event.key === "Home" ? readerTabs[0] : event.key === "End" ? readerTabs.at(-1) :
+      readerTabs[(readerTabs.indexOf(currentTab) + (event.key === "ArrowLeft" ? -1 : 1) + readerTabs.length) % readerTabs.length];
     showTab(tab);
     $(`${tab}-tab`).focus();
   });

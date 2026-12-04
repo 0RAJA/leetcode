@@ -105,7 +105,27 @@ class Diagnostic:
 
     def key(self):
         """Ignore shifted line numbers when comparing existing issues with HEAD."""
-        return self.level, self.path, self.message, self.token
+        token = self.token
+        if (self.level == "ERROR" and self.path == ROUTE and
+                self.message.startswith(("笔记未收录：", "题号与题名不一致："))):
+            # Changing prose comment and bullet markers must not make an
+            # existing title/mapping issue look new. Keep text and code intact.
+            heading, *body = token.splitlines()
+            content = [heading]
+            fenced = False
+            for line in body:
+                if re.match(r"\s*```", line):
+                    fenced = not fenced
+                    content.append(line)
+                elif fenced:
+                    content.append(line)
+                else:
+                    prose = re.sub(r"^(?://[ \t]*)+", "", line.strip())
+                    prose = re.sub(r"^[-*+][ \t]+", "", prose)
+                    if prose:
+                        content.append(prose)
+            token = "\n".join(content)
+        return self.level, self.path, self.message, token
 
 
 def route_records(module, markdown):
