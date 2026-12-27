@@ -52,6 +52,37 @@ def split_catalog(site):
     return write_script(site, "catalog-", "\n;\n".join(parts) + "\n")
 
 
+def bundle_notebook(site, html):
+    """Leave lesson assets lazy, using the same load order as the offline entry point."""
+    entry = re.search(r'<section\b[^>]*\sid="notebook"[^>]*>', html)
+    if not entry:
+        return html
+    tag = entry[0]
+    directory = site / "handbook"
+    # Keep the first paragraph readable during a cold direct visit, without a second source.
+    if "<!-- lesson:intro -->" in html:
+        articles = (directory / "articles.html").read_text(encoding="utf-8")
+        intro = re.search(r'<header data-intro="[-\w]+">.*?</header>', articles, re.DOTALL)
+        if not intro:
+            raise ValueError("Missing lesson intro in articles.html")
+        html = html.replace("<!-- lesson:intro -->", intro[0])
+    for namespace, prefix in [("", "book-"), ("study-", "study-")]:
+        if namespace and f"data-{namespace}" not in tag:
+            continue
+        style = re.search(rf'data-{namespace}style="([-\w]+\.css)"', tag)
+        scripts = re.search(rf'data-{namespace}scripts="([-\w]+\.js(?:\s+[-\w]+\.js)*)"', tag)
+        if not style or not scripts:
+            raise ValueError(f"Expected local data-{namespace}style and data-{namespace}scripts filenames on #notebook")
+        css = (directory / style[1]).read_bytes()
+        css_name = prefix + hashlib.sha256(css).hexdigest()[:16] + ".css"
+        (directory / css_name).write_bytes(css)
+        parts = [(directory / name).read_text(encoding="utf-8") for name in scripts[1].split()]
+        js_name = write_script(directory, prefix, "\n;\n".join(parts) + "\n")
+        tag = tag.replace(style[0], f'data-{namespace}style="{css_name}"')
+        tag = tag.replace(scripts[0], f'data-{namespace}scripts="{js_name}"')
+    return html[:entry.start()] + tag + html[entry.end():]
+
+
 def package_index(site):
     index = site / "index.html"
     html = index.read_text(encoding="utf-8")
@@ -60,25 +91,11 @@ def package_index(site):
     css = (site / "style.css").read_text(encoding="utf-8")
     if "</style" in css.lower():
         raise ValueError("Cannot inline a closing style tag")
+    html = bundle_notebook(site, html)
     bundle = split_catalog(site)
     script = f'<script defer src="{bundle}" onerror="catalogFailed()"></script>'
     html = html.split(START)[0] + script + html.split(END)[1]
     index.write_text(html.replace(STYLESHEET, f"<style>\n{css}\n</style>"), encoding="utf-8")
-
-
-def package_handbook(site):
-    """The lesson markup and its scripts change together. Bypass stale browser entries on edits."""
-    index = site / "handbook/index.html"
-    if not index.exists():
-        return
-
-    def version(match):
-        content = (index.parent / match["name"]).read_bytes()
-        return match[0][:-1] + "?v=" + hashlib.sha256(content).hexdigest()[:16] + '"'
-
-    local = r'(?:src|href)="(?P<name>[-\w]+\.(?:js|css)|\.\./learning-paths\.js)"'
-    html = re.sub(local, version, index.read_text(encoding="utf-8"))
-    index.write_text(html, encoding="utf-8")
 
 
 def build_site(source: Path, target: Path) -> None:
@@ -96,7 +113,6 @@ def build_site(source: Path, target: Path) -> None:
         site = Path(work) / "site"
         shutil.copytree(source, site)
         package_index(site)
-        package_handbook(site)
         (site / MARKER).touch()
         if target.exists():
             shutil.rmtree(target)

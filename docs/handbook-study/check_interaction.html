@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<title>演示逐帧布局检查</title>
+<!-- 在仓库根目录运行 python3 -m http.server --bind 127.0.0.1 --directory docs，
+     打开 http://127.0.0.1:8000/handbook-study/check_interaction.html，保持前台直至显示“通过”或具体失败步骤。 -->
+<h1>演示逐帧布局检查</h1>
+<pre role="status">正在检查…</pre>
+<iframe title="受测手记" height="720"></iframe>
+<script>
+"use strict";
+const output = document.querySelector("pre");
+const view = document.querySelector("iframe");
+const paint = () => new Promise(resolve => requestAnimationFrame(resolve));
+const check = (condition, message) => { if (!condition) throw Error(message); };
+
+async function walk(box, action, direction) {
+  const button = box.querySelector(`[data-to="${action}"]`);
+  const page = box.ownerDocument;
+  const positions = () => {
+    const { x, y, width, height } = button.getBoundingClientRect();
+    const chart = box.querySelector(".frame").getBoundingClientRect();
+    return [x + width / 2, y + height / 2, chart.x, chart.y, page.defaultView.scrollY];
+  };
+  const start = positions();
+  let count = 0;
+  while (!button.disabled) {
+    const step = Number(box.dataset.step);
+    const context = `${view.width}px ${box.dataset.mode || box.id} ${action} 第 ${step} 步`;
+    check(page.elementFromPoint(start[0], start[1]) === button, context + " 原坐标未命中");
+    button.focus({ preventScroll: true });
+    button.click();
+    await paint();
+    check(Number(box.dataset.step) === step + direction, context + " 步数异常");
+    const now = positions();
+    check(now.every((v, i) => Math.abs(v - start[i]) < 1), context + " 坐标偏移 " + start + " → " + now);
+    check(box.scrollWidth <= box.clientWidth, context + " 内容横向溢出");
+    check(++count < 100, context + " 未到达边界");
+  }
+  check(count > 0 && page.activeElement.matches("[data-to]:enabled"), box.id + " 未行进或边界焦点丢失");
+  return count;
+}
+
+function checkDirectory(page) {
+  const win = page.defaultView;
+  const results = text => {
+    const search = page.querySelector("#studies input");
+    search.value = text;
+    search.dispatchEvent(new win.Event("input"));
+    return [...page.querySelectorAll("#studies .unit-links a")];
+  };
+  page.dispatchEvent(new win.KeyboardEvent("keydown", { key: "/" }));
+  check(page.activeElement === page.querySelector("#studies input"), "快捷键离开了专题目录");
+  const picker = page.querySelector("#studies select");
+  for (const filter of ["交互实验", "回溯", ""]) {
+    picker.value = filter;
+    check(results("").filter(a => a.hash === "#study=subset-start").length === 1, "子集分类缺失或重复 " + filter);
+  }
+  check(results("单调栈")[0]?.hash === "#study=monotonic-frontier", "题库标签遮住了实际讲解");
+  check(results("子集")[0]?.hash === "#study=subset-start&focus=78", "同名题目没有排在前面");
+  check(results("前缀和")[1]?.hash === "#study=tree-paths", "树上的前缀和应优先于标签关联");
+  const [link, other] = results("239");
+  check(!other && link?.hash === "#study=monotonic-frontier&focus=239", "题号定位不唯一");
+  view.width = 390;
+  link.click();
+  const target = page.querySelector('[data-entry="239"]');
+  const top = target?.getBoundingClientRect().top;
+  check(top >= 0 && top < 30 && page.activeElement === target, "未落在目标记录 " + top);
+  target.querySelector("a[href='#study=monotonic-frontier']").click();
+  check(win.scrollY < 1, "无法回到讲解开头");
+  page.querySelector("#studies .kicker a").click();
+  check(page.querySelector("#studies input").value === "239", "丢失专题搜索词");
+  for (const id of ["518", "377", "322", "416", "494"]) {
+    results(id)[0].click();
+    check(page.activeElement.matches("#coins h2") && page.activeElement.textContent.includes(id),
+      id + " 未定位到对应的背包讲解");
+    page.querySelector('.study-nav [href="#topics"]').click();
+  }
+}
+
+async function checkSubsets(page) {
+  let moves = 0;
+  for (const box of page.querySelectorAll(".subset-demo")) {
+    for (const mode of box.querySelectorAll("[data-mode]")) {
+      mode.click();
+      const key = mode.dataset.mode;
+      const code = box.querySelector(".code");
+      code.open = true;
+      for (let i = 0; i < 150 && !code.querySelector(".lit"); i++) await paint();
+      for (const width of [320, 390, 1200]) {
+        view.width = width;
+        box.querySelector('[data-to="start"]').click();
+        box.scrollIntoView();
+        await paint();
+        output.textContent = "正在检查子集 · " + key + " · " + width;
+        check(code.querySelector(".lit"), key + " 未显示当前代码");
+        moves += await walk(box, "next", 1);
+        const saved = box.querySelector(".saved");
+        check(saved.children.length === ({ subset:4, wrong:5, dedup:6, binary:6 })[key], key + " 子集数异常");
+        check(Boolean(saved.querySelector(".invalid")) === (key === "wrong"), key + " 下标冲突提示有误");
+        moves += await walk(box, "prev", -1);
+      }
+      code.open = false;
+    }
+  }
+  check(moves > 0, "子集实验未挂载");
+  const lab = page.querySelector('[data-lab="78"]');
+  for (const [mode, range] of [["subset", "空"], ["wrong", "2"]]) {
+    lab.querySelector('[data-mode="' + mode + '"]').click();
+    check(lab.querySelector(".remaining").textContent.endsWith(range), "分歧点右侧候选错误");
+  }
+  const practice = page.querySelector("[data-transfer]");
+  for (const [i, plans, after, save, message] of [
+    [0, "AB BA BC", "empty", "two", "已经写过"],
+    [0, "BA CB CA", "empty", "two", "3 组都找到了"],
+    [1, "AB AC BC", "free", "two", "已有 3 组"],
+    [1, "AB AC BC BA CA CB", "free", "two", "6 组都找到了"],
+    [2, "AB BD DC", "idx", "no", "idx + 1"],
+    [2, "AB BD DC", "next", "no", "三种组合"]
+  ]) {
+    practice.querySelector('[data-task="' + i + '"]').click();
+    const form = practice.querySelector("form:not([hidden])");
+    form.elements.plans.value = plans;
+    form.elements.after.value = after;
+    form.elements.save.value = save;
+    form.requestSubmit();
+    check(form.querySelector('[role=status]').textContent.includes(message), "迁移反馈不符 " + plans);
+  }
+  return moves;
+}
+
+async function checkStudies(page) {
+  const win = page.defaultView;
+  win.location.hash = "topics";
+  const links = () => [...page.querySelectorAll('#studies a[href^="#study="]')];
+  for (let i = 0; i < 300 && !links().length; i++) await paint();
+  const units = win.HANDBOOK_2026.studyIndex;
+  check(links().length === units.length && units.length > 0, "专题目录不完整");
+  checkDirectory(page);
+  let moves = 0, subsetMoves = 0;
+  for (const { key, title, ids } of units) {
+    output.textContent = "正在检查专题 · " + title;
+    win.history.replaceState(null, "", "#study=" + key);
+    win.dispatchEvent(new win.PopStateEvent("popstate"));
+    const box = page.querySelector("#studies .study-example");
+    check(box && page.querySelector("#studies h1").textContent === title, key + " 标题不符");
+    const entries = [...page.querySelectorAll("#studies [data-entry]")].map(row => row.dataset.entry);
+    check(JSON.stringify(entries) === JSON.stringify(ids), key + " 缺少原记录");
+    if (key === "subset-start") {
+      subsetMoves = await checkSubsets(page);
+      box.closest("details").open = true;
+    }
+    for (const width of [320, 390, 1200]) {
+      view.width = width;
+      box.scrollIntoView({ block: "center" });
+      const frames = box.querySelectorAll(".study-frames > div");
+      for (const direction of [1, -1]) {
+        const action = direction > 0 ? "next" : "prev";
+        const button = box.querySelector('[data-to="' + action + '"]');
+        const initial = button.getBoundingClientRect();
+        for (let i = 1; i < frames.length; i++) {
+          const x = initial.x + initial.width / 2, y = initial.y + initial.height / 2;
+          check(page.elementFromPoint(x, y) === button, key + " 无法连续点击 " + width);
+          button.focus({ preventScroll: true });
+          button.click();
+          const at = direction > 0 ? i : frames.length - 1 - i;
+          check(frames[at].getAttribute("aria-hidden") === "false", key + " 未到第 " + at + " 步");
+          const now = button.getBoundingClientRect();
+          check(Math.abs(now.y - initial.y) < 1 && Math.abs(now.x - initial.x) < 1, key + " 按钮位移");
+          moves++;
+        }
+        check(button.disabled && page.activeElement.matches("[data-to]:enabled"), key + " 边界焦点丢失");
+      }
+      check(page.documentElement.scrollWidth <= width, key + " 横向溢出 " + width);
+    }
+    await paint();
+  }
+  return units.length + " 篇研读，前进和回退共 " + moves + " 步，另核对子集 " + subsetMoves + " 步";
+}
+
+async function run() {
+  let total = 0;
+  if (location.protocol === "file:") throw Error("请按文件首部说明用本地 HTTP 服务打开");
+  await new Promise(resolve => {
+    view.onload = resolve;
+    view.src = "../explorer/index.html#coins";
+  });
+  const page = view.contentDocument;
+  for (const [section, expected] of [["coins", 4], ["merge", 2]]) {
+    view.contentWindow.location.hash = section;
+    const demos = () => page.querySelectorAll(`#${section} .demo[data-step]`);
+    const ready = () => demos().length === expected && demos()[0].offsetWidth;
+    for (let i = 0; i < 300 && !ready(); i++) await paint();
+    check(ready(), section + " 演示加载失败");
+    await page.fonts.ready;
+    for (const width of [320, 390, 1200]) {
+      view.width = width;
+      for (const box of demos()) {
+        const target = box.querySelector("[data-target]");
+        if (target) {
+          target.value = "6";
+          target.dispatchEvent(new Event("change"));
+        }
+        box.querySelector("[data-to=start]").click();
+        const code = box.querySelector("details.code");
+        if (code) code.open = width === 320;
+        box.scrollIntoView({ block: "start" });
+        await paint();
+        output.textContent = `正在检查 ${width}px · ${box.id}`;
+        total += await walk(box, "next", 1);
+        total += await walk(box, "prev", -1);
+      }
+    }
+  }
+  const studies = await checkStudies(page);
+  view.remove();
+  output.textContent = `通过 · 3 种宽度 · 6 个演示共 ${total} 步 · ${studies}`;
+}
+run().catch(error => { output.textContent = "失败 · " + error.message; throw error; });
+</script>
+</html>

@@ -13,6 +13,48 @@ const paths = context.window.LEETCODE_PATHS.paths;
 const problems = data.problems;
 const byId = new Map(problems.map((problem) => [problem.id, problem]));
 
+test('study scripts compile and queues skip concepts, unresolved entries and missing implementations', () => {
+  const book = path.join(explorer, 'handbook');
+  for (const name of ['book', 'lessons', 'studies', 'transfer', 'subsets', 'subsets-tree', 'subsets-model']) {
+    new vm.Script(fs.readFileSync(path.join(book, name + '.js'), 'utf8'), {filename: name + '.js'});
+  }
+  const topics = path.join(book, 'topics');
+  const units = fs.readdirSync(topics).filter(name => name.endsWith('.json'))
+    .flatMap(name => JSON.parse(fs.readFileSync(path.join(topics, name), 'utf8')))
+    .map(unit => ({ ...unit, ids: unit.steps.map(step => step[0]) }));
+  const ids = [...units, ...model.lessons].flatMap(item => item.steps.map(step => step[0]));
+  assert.equal(new Set(ids).size, ids.length);
+  assert.ok(model.studyFor('卡码网 58', units));
+  assert.equal(model.studyFor('58', units), undefined);
+  const small = { title: '分组', ids: ['concept:递归', '102', '513', 'unresolved:待定', '104'] };
+  const available = new Set(['102', '104']);
+  assert.deepEqual(model.studySequence('102', small, available).ids, ['102', '104']);
+  assert.deepEqual(model.studySequence('53', small, available).ids, ['53']);
+});
+
+test('lecture order follows the article while the original path keeps its queue', () => {
+  const lecture = model.lessonSequence('377', byId);
+  assert.deepEqual(lecture.ids, ['518','377','322','416','494']);
+  assert.equal(model.lessonFor('494').key, 'coins');
+  assert.equal(model.lessonFor('148').key, 'merge');
+  assert.equal(model.lessonFor('53'), undefined);
+  const comparison = paths.find(p => p.id === 'knapsack-state');
+  assert.deepEqual(Array.from(comparison.steps, s => s.id), ['416','494','322','518','377']);
+  const article = fs.readFileSync(path.join(explorer, 'handbook/articles.html'), 'utf8');
+  for (const [id, anchor] of model.lessonFor('377').steps) {
+    assert.ok(byId.has(id));
+    assert.ok(article.includes('id="' + anchor + '"'));
+  }
+});
+
+test('only show an arithmetic discrepancy while the original note still contains it', () => {
+  for (const [id, source] of [['518', 'dp[i] += dp[i-coin] + 1;'], ['494', 'dp[i]+=dp[i-num]+1']]) {
+    assert.ok(model.noteCheck(id, source));
+    assert.equal(model.noteCheck(id, 'dp[i] += dp[i-num]'), '');
+  }
+  assert.equal(model.noteCheck('322', 'dp[i] = dp[i-coin] + 1'), '');
+});
+
 test('summary counts question records, not versions, and follows changed records', () => {
   const rows = [
     {active: true, notes: ['note'], sources: [{tests: ['a_test.go']}, {tests: ['b_test.go']}]},

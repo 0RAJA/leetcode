@@ -1,7 +1,9 @@
 """Check Pages packaging independently of the offline catalog generator."""
 
+import hashlib
 import json
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -77,23 +79,93 @@ body {{ color: red }}
                 source["code"] = code
         self.assertEqual(data, self.data)
 
-    def test_lesson_cache_keys_follow_contents_and_keep_navigation(self):
-        raw = ('<link rel="stylesheet" href="book.css"><script defer src="../learning-paths.js"></script>'
-               '<script defer src="route.js"></script><a href="../index.html#problem=518">518</a>')
-        index = self.source / "handbook/index.html"
-        index.write_text(raw)
-        style = self.source / "handbook/book.css"
-        style.write_text("body {}")
+    def test_lazy_notebook_follows_declared_order_and_fingerprints(self):
+        index = self.source / "index.html"
+        names = ["route.js", "model.js", "lessons.js", "transfer.js", "book.js"]
+        tag = '<section id="notebook" hidden\n data-style="book.css" data-scripts="' + " ".join(names) + '"></section>'
+        index.write_text(index.read_text() + tag)
+        directory = self.source / "handbook"
+        redirect = '<script>location.replace("../index.html" + location.hash)</script>'
+        (directory / "index.html").write_text(redirect)
+        style = directory / "book.css"
+        style.write_text(".lesson { color: blue }")
+        for name in names[1:]:
+            (directory / name).write_text(f"(run)() // {name}")
+
+        def check():
+            catalog, _ = self.build()
+            js = "\n;\n".join((directory / name).read_text() for name in names) + "\n"
+            script_name = "book-" + hashlib.sha256(js.encode()).hexdigest()[:16] + ".js"
+            style_name = "book-" + hashlib.sha256(style.read_bytes()).hexdigest()[:16] + ".css"
+            output = self.site / "handbook"
+            html = (self.site / "index.html").read_text()
+            self.assertIn(tag.replace("book.css", style_name).replace(" ".join(names), script_name), html)
+            self.assertEqual((output / script_name).read_text(), js)
+            self.assertEqual((output / style_name).read_bytes(), style.read_bytes())
+            for text in (html, catalog.read_text()):
+                self.assertNotIn("(run)()", text)
+                self.assertNotIn(style.read_text(), text)
+                self.assertNotIn("window.HANDBOOK_2026", text)
+            self.assertEqual((output / "index.html").read_text(), redirect)
+            for name in names + ["book.css"]:
+                self.assertEqual((output / name).read_bytes(), (directory / name).read_bytes())
+            self.assertIn(tag, index.read_text())
+            return script_name, style_name
+
+        script, css = check()
+        style.write_text(".lesson { color: orange }")
+        same_script, new_css = check()
+        self.assertEqual(same_script, script)
+        self.assertNotEqual(new_css, css)
+        (directory / "lessons.js").write_text("(run)() // updated lesson")
+        new_script, same_css = check()
+        self.assertNotEqual(new_script, script)
+        self.assertEqual(same_css, new_css)
+
+    def test_notebook_requires_local_asset_names(self):
+        index = self.source / "index.html"
+        index.write_text(index.read_text() + '<section id="notebook" data-style="book.css" '
+                         'data-scripts="../app.js"></section>')
+        with self.assertRaisesRegex(ValueError, "notebook"):
+            self.build()
+
+    def test_studies_do_not_expand_the_initial_catalog_or_book_bundle(self):
+        directory = self.source / "handbook"
+        (directory / "book.css").write_text("#notebook {color:blue}")
+        (directory / "studies.css").write_text("#studies {color:red}")
+        (directory / "study-data.js").write_text("window.HANDBOOK_STUDIES = {key: '仅专题正文'};")
+        (directory / "studies.js").write_text("window.mountStudies = function () {};")
+        index = self.source / "index.html"
+        index.write_text(index.read_text() + '<section id="notebook" data-style="book.css" '
+                         'data-scripts="route.js" data-study-style="studies.css" '
+                         'data-study-scripts="study-data.js studies.js"></section>')
+        catalog, _ = self.build()
+        html = (self.site / "index.html").read_text()
+        book, = (self.site / "handbook").glob("book-*.js")
+        name = re.search(r'data-study-scripts="(study-[a-f0-9]{16}\.js)"', html)[1]
+        bundle = (self.site / "handbook" / name).read_text()
+        self.assertIn("仅专题正文", bundle)
+        self.assertIn("mountStudies", bundle)
+        for text in (html, catalog.read_text(), book.read_text()):
+            self.assertNotIn("仅专题正文", text)
+        (directory / "study-data.js").write_text("window.HANDBOOK_STUDIES = {};")
         self.build()
-        output = self.site / "handbook/index.html"
-        first = output.read_text()
-        self.assertEqual(first.count("?v="), 3)
-        self.assertIn('../index.html#problem=518"', first)
-        style.write_text("body {color: red}")
+        self.assertTrue(book.exists())
+        self.assertFalse((self.site / "handbook" / name).exists())
+
+    def test_direct_visit_can_read_the_intro_before_the_bundle_arrives(self):
+        index = self.source / "index.html"
+        index.write_text(index.read_text() + '<section id="notebook" hidden data-style="book.css" '
+                         'data-scripts="route.js"><!-- lesson:intro --></section>')
+        directory = self.source / "handbook"
+        (directory / "book.css").write_text("#notebook { color: blue }")
+        intro = '<header data-intro="coins">\n<h1>组合与顺序</h1>\n<p>先看用量。</p></header>'
+        (directory / "articles.html").write_text('<article>' + intro + '<p>正文与演示</p></article>')
         self.build()
-        self.assertNotEqual(first, output.read_text())
-        self.assertEqual(first.split("<script")[1:], output.read_text().split("<script")[1:])
-        self.assertEqual(index.read_text(), raw)
+        html = (self.site / "index.html").read_text()
+        self.assertIn(intro, html)
+        self.assertNotIn('正文与演示', html)
+        self.assertNotIn(intro, index.read_text())
 
     def test_rebuild_removes_only_obsolete_hashes(self):
         bundle, data = self.build()

@@ -46,6 +46,7 @@ __pycache__/
 
 # Generated from the current 2026 reading list, also rebuilt before Pages packaging.
 /docs/explorer/handbook/route.js
+/docs/explorer/handbook/study-data.js
 
 # Local debug and planning notes
 debug/

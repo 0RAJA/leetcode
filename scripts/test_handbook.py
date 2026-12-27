@@ -10,6 +10,25 @@ import build_handbook as handbook
 
 
 class HandbookTests(unittest.TestCase):
+    def test_study_outline_reuses_repeated_notes_and_checks_sources(self):
+        entries = [{"id": "53"}, {"id": "53"}, {"id": "卡码网 58"}]
+        unit = dict(key="range", title="连续区间", group="数组", lead="先确认区间端点。",
+                    steps=[["53", "保留连续段"], ["卡码网 58", "对照前缀和"]],
+                    example=["两步", [["0", "起点"], ["1", "终点"]]],
+                    change=["改变端点", "调整边界"], practice=["问题", "提示", "推理"])
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "ranges.json"
+            path.write_text(json.dumps([unit]))
+            outline, bodies = handbook.collect_studies(path.parent, entries)
+            self.assertEqual(outline[0]["ids"], ["53", "卡码网 58"])
+            self.assertNotIn("lead", outline[0])
+            self.assertEqual(bodies["range"]["example"], unit["example"])
+            for invalid in [[unit, unit], [unit, dict(unit, key="duplicate")],
+                            [dict(unit, steps=[["58", "跨平台编号"]])], [dict(unit, example=["题", []])]]:
+                path.write_text(json.dumps(invalid))
+                with self.assertRaises(ValueError):
+                    handbook.collect_studies(path.parent, entries)
+
     def test_appending_notes_and_later_adding_code(self):
         temp_parent = catalog.ROOT / "tmp"
         temp_parent.mkdir(exist_ok=True)

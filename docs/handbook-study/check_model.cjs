@@ -69,6 +69,7 @@ for (const [values, target, answers] of [
   [[2], 3, [0,0,-1,0]],
   [[2,3], 10, [2,7,4,0]],
   [[2,3,5], 8, [3,6,2,1]],
+  [[1,4,6], 9, [4,14,3,0]],
 ]) {
   const modes = ["combo", "order", "min", "once"];
   assert.deepEqual(modes.map(mode => Lab.coins(values, target, mode).result), answers);
@@ -82,4 +83,44 @@ for (const [mode,values,target] of [["plus",[1],1],["once",[1],2],["order",[1,2]
 }
 assert.equal(Lab.coins([1],1,"plus").result,2);
 assert.equal(Lab.coins([2],3,"plus").result,0);
-console.log("已核验归并", merges, "组，凑数", checks, "组，三类最小分歧及四处源码锚点。");
+// 检查练习反馈里用到的反例。两块达不到 9，先取 6 也得多用一块。
+const lengths = [1, 4, 6];
+assert(!lengths.some(a => lengths.includes(9 - a)));
+assert.deepEqual(Lab.enumerate(lengths, 9 - 6, "min"), [[1, 1, 1]]);
+assert.deepEqual(Lab.enumerate(lengths, 9, "min"), [[1, 4, 4]]);
+assert.deepEqual(Lab.enumerate([2, 3, 5], 8, "once"), [[3, 5]]);
+
+// 末尾是 2 时可接任意块，末尾是 3 时只能接 2。和独立枚举逐长度交叉核对。
+const end2 = [], end3 = [];
+for (let n = 0; n <= 20; n++) {
+  end2[n] = n < 2 ? 0 : n === 2 ? 1 : end2[n - 2] + end3[n - 2];
+  end3[n] = n < 3 ? 0 : n === 3 ? 1 : end2[n - 3];
+  const { allowed, rejected } = Lab.bufferRuns(n);
+  assert.equal(allowed.filter(row => row.at(-1) === 2).length, end2[n]);
+  assert.equal(allowed.filter(row => row.at(-1) === 3).length, end3[n]);
+  assert.equal(allowed.length, n === 0 ? 1 : end2[n] + end3[n]);
+  assert.equal(allowed.length + rejected.length, Lab.coins([2, 3], n, "order").result);
+}
+const runs = Lab.bufferRuns(10);
+assert.deepEqual(runs.allowed, [[2,2,2,2,2], [2,3,2,3], [3,2,2,3], [3,2,3,2]]);
+assert.deepEqual(runs.rejected, [[2,2,3,3], [2,3,3,2], [3,3,2,2]]);
+console.log("已核验归并", merges, "组，凑数", checks, "组，三类最小分歧、四处源码锚点、三组缓冲区练习与 21 个受限长度。");
+
+// New practice records can be read immediately. Report missing studies without blocking the catalog.
+if (process.argv.includes("--coverage")) {
+  const model = require("../explorer/study-model.js");
+  require("../explorer/handbook/route.js");
+  require("../explorer/handbook/study-data.js");
+  const { sections, studyIndex } = window.HANDBOOK_2026;
+  const entries = sections.flatMap(section => section.entries);
+  const assigned = model.lessons.flatMap(item => item.steps.map(([id]) => id));
+  for (const unit of studyIndex) {
+    assert.deepEqual(window.HANDBOOK_STUDIES[unit.key].steps.map(([id]) => id), unit.ids);
+    assigned.push(...unit.ids);
+  }
+  const ids = new Set(assigned);
+  assert.equal(ids.size, assigned.length);
+  const missing = entries.filter(item => !ids.has(item.id));
+  console.log("年度覆盖", entries.length - missing.length, "/", entries.length, "条，已归入", studyIndex.length + model.lessons.length, "个专题");
+  for (const item of missing) console.log("待编排", item.line, item.id, item.title);
+}

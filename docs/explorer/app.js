@@ -9,7 +9,8 @@
   }
   const problems = data.problems;
   const byId = new Map(problems.map((problem) => [problem.id, problem]));
-  const handbookIds = new Set(data.handbookIds);
+  const handbookIds = new Set(data.handbookIds || problems.filter(p =>
+    p.notes.some(note => note.path === "2026/README.md")).map(p => p.id));
   const paths = window.LEETCODE_PATHS?.paths || [];
   const model = window.StudyModel;
   const summary = model.catalogSummary(problems);
@@ -22,14 +23,12 @@
     archive: ["历史归档", "仅展示尚未整理到当前练习的历史题目；代码保留当时的样子。"],
     review: ["待复习", "给值得再想一次的题目，留一个位置。标记仅保存在当前浏览器。"],
   };
-  const knapsackIds = new Set(paths.find(path => path.id === "knapsack-state")?.steps.map(step => step.id));
   const readerKey = "raja-leetcode-reader-v1";
   const readerTabs = ["problem", "solution"];
-  function savedReader(hash) {
-    const id = hash.get("problem");
-    if (!knapsackIds.has(id) || hash.has("from")) return null;
+  function savedReader(hash, id = hash.get("problem")) {
+    if (!byId.has(id)) return null;
     try {
-      const saved = hash.get("resumeReader") === "1"
+      const saved = hash.get("resumeReader") === "1" || hash.get("reader") === id
         ? JSON.parse(sessionStorage.getItem(readerKey)) : history.state?.reader;
       if (saved?.id !== id || !readerTabs.includes(saved.tab) ||
           !Array.isArray(saved.sequence?.ids) || !saved.sequence.ids.includes(id) ||
@@ -53,7 +52,9 @@
   };
   let reviews = new Set();
   let currentProblem = null;
-  let fromCoins = false;
+  let handbook = null, bookHash = "", lastBook = "#topics", lastBookY = 0;
+  let studiesReady = false;
+  let bookRequest = 0, overlay = null, readerReturn = null, onClosed = null;
   let pendingScroll = 0;
   const recallDraftPrefix = "raja-leetcode-recall-draft-v1:";
   const recallDrafts = new Map();
@@ -136,7 +137,7 @@
     for (const [key, value] of Object.entries(state)) {
       if (key !== "page" && value && !(key === "scope" && value === "current") && !(key === "view" && value === "list") && !(key === "sort" && value === "recent")) url.searchParams.set(key, value);
     }
-    try { history.replaceState(null, "", url); } catch (_) { /* Local file URLs can restrict history changes. */ }
+    try { history.replaceState(history.state, "", url); } catch (_) { /* Local file URLs can restrict history changes. */ }
   };
   function renderTopics() {
     const counts = new Map();
@@ -253,6 +254,13 @@
       board.append(steps); lane.append(board); container.append(lane);
     }
   }
+  function selectScope() {
+    for (const button of document.querySelectorAll("[data-scope]")) {
+      const selected = !bookHash && button.dataset.scope === state.scope;
+      button.classList.toggle("selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    }
+  }
   function render() {
     const q = state.q.trim().toLocaleLowerCase();
     filtered = ordered(scopeBase().filter((problem) => {
@@ -268,11 +276,7 @@
     $("list-title").textContent = scopes[state.scope][0];
     $("scope-description").textContent = scopes[state.scope][1];
     $("result-count").textContent = `${filtered.length} 道题`;
-    for (const button of document.querySelectorAll("[data-scope]")) {
-      const selected = button.dataset.scope === state.scope;
-      button.classList.toggle("selected", selected);
-      button.setAttribute("aria-pressed", String(selected));
-    }
+    selectScope();
     $("search").value = state.q;
     $("sort-order").value = state.sort;
     $("difficulty-filter").value = state.difficulty;
@@ -303,6 +307,7 @@
     $("previous-page").disabled = state.page <= 1;
     $("next-page").disabled = state.page >= pageCount;
     $("random-review").disabled = filtered.length === 0;
+    handbook?.refreshReviews();
     updateURL();
   }
   function resetFilters() {
@@ -474,6 +479,9 @@
   function showTab(tab) {
     pendingScroll = 0;
     currentTab = tab;
+    // The first attempt should not reveal the algorithm or its loop order.
+    $("detail-tags").hidden = tab === "problem";
+    document.querySelector(".related-problems").hidden = tab === "problem";
     for (const name of readerTabs) {
       const selected = name === tab;
       $(`${name}-tab`).setAttribute("aria-selected", String(selected));
@@ -545,11 +553,12 @@
       sourceIndex: Number($("source-select").value), scrollTop: $("reader-scroll").scrollTop };
   }
   $("handbook-note").addEventListener("click", event => {
-    if (fromCoins || !knapsackIds.has(currentProblem?.id)) return;
-    const reader = { ...currentReadingPosition(), search: location.search, page: state.page };
-    try { history.replaceState({ reader }, ""); } catch (_) { /* File origin may restrict history. */ }
-    try { sessionStorage.setItem(readerKey, JSON.stringify(reader)); }
-    catch (_) { event.currentTarget.href = "handbook/index.html#note=" + reader.id; }
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const target = event.currentTarget.hash;
+    readerReturn = { ...currentReadingPosition(), search: location.search, page: state.page };
+    onClosed = () => navigate(target, { reader: readerReturn });
+    $("problem-dialog").close();
   });
   function scrollQueueToCurrent() {
     const selected = $("reader-queue").querySelector('[aria-current="step"]');
@@ -665,6 +674,8 @@
       const header = element("div", "note-entry-header");
       header.append(element("h3", "", note.title), link("查看原始笔记 ↗", repoURL(note.path, note.anchor)));
       section.append(header, noteContent(note.text));
+      const check = model.noteCheck(id, note.text);
+      if (check) section.append(element("p", "feedback-note", "对照实现　" + check));
       notes.append(section);
     }
     const select = $("source-select");
@@ -673,18 +684,20 @@
     select.value = String(problem.sources[sourceIndex] ? sourceIndex : 0);
     renderSource(Number(select.value));
     loadProblemFiles(problem);
-    const handbook = $("handbook-note");
-    handbook.hidden = !fromCoins && !handbookIds.has(id) && !knapsackIds.has(id);
-    handbook.textContent = fromCoins ? "← 返回实验" : "手册笔记 ↗";
-    handbook.href = fromCoins ? "handbook/index.html#coins&resume=1"
-      : "handbook/index.html#note=" + encodeURIComponent(id) + (knapsackIds.has(id) ? "&reader=" + id : "");
+    const lessonLink = $("handbook-note");
+    const lesson = model.lessonFor(id);
+    lessonLink.hidden = Boolean(overlay) || (!lesson && !handbookIds.has(id));
+    lessonLink.textContent = lesson ? "读本题讲解 →" : "专题与笔记 →";
+    lessonLink.href = `#${lesson?.key || "study"}&focus=${encodeURIComponent(id)}`;
+    $("return-index").textContent = overlay ? "← 回到" + overlay.label : "← 题目索引";
     const external = safeExternal(problem.url);
     $("detail-problem-link").hidden = !external;
     if (external) $("detail-problem-link").href = external; else $("detail-problem-link").removeAttribute("href");
     $("statement-link").hidden = !external;
     if (external) $("statement-link").href = external; else $("statement-link").removeAttribute("href");
-    const route = paths.find((path) => path.steps.some((step) => step.id === id));
-    $("recall-focus").textContent = route ? route.steps.find((step) => step.id === id).focus : "先用自己的话说说：你会怎么解，最容易漏掉哪个边界？";
+    $("recall-focus").textContent = model.lessonFor(id)?.key === "coins"
+      ? "哪些选择算同一个答案？写下需要保留的信息，再举个例子检验。"
+      : "先用自己的话说说准备怎么解，最容易漏掉哪个边界？";
     const resources = $("detail-resources");
     resources.replaceChildren();
     problem.sources.forEach((source, index) => {
@@ -711,22 +724,33 @@
       const url = new URL(location.href);
       const hash = new URLSearchParams({ problem: id });
       if (readingSequence.pathId) hash.set("path", readingSequence.pathId);
-      if (fromCoins) hash.set("from", "coins");
+      if (overlay) {
+        hash.set("from", overlay.key);
+        if (overlay.unit) hash.set("unit", overlay.unit.key);
+        if (tab === "solution") hash.set("tab", tab);
+      }
       url.hash = hash.toString();
-      try { history.replaceState(null, "", url); } catch (_) { /* Details remain usable on restrictive file origins. */ }
+      try { history.replaceState(overlay ? history.state : null, "", url); } catch (_) { /* Details remain usable on restrictive file origins. */ }
     }
   }
   $("problem-dialog").addEventListener("close", () => {
     currentProblem = null;
-    fromCoins = false;
     problemTrail = [];
     $("problem-dialog").classList.remove("outline-open");
     $("toggle-reader-outline").setAttribute("aria-expanded", "false");
     $("reader-toast").hidden = true;
-    const url = new URL(location.href);
-    url.hash = "";
-    try { history.replaceState(null, "", url); } catch (_) { /* No navigation needed. */ }
-    (returnFocus?.isConnected ? returnFocus : $("search")).focus({ preventScroll: true });
+    const after = onClosed;
+    onClosed = null;
+    const previous = overlay;
+    overlay = null;
+    if (after) { after(); return; }
+    if (previous) {
+      if (history.state?.overlay) history.back();
+      else navigate(previous.hash, null, true);
+    } else {
+      history.replaceState(null, "", location.pathname + location.search);
+    }
+    if (returnFocus?.isConnected) returnFocus.focus({ preventScroll: true });
   });
   $("back-problem").addEventListener("click", () => {
     const previous = problemTrail.pop();
@@ -821,9 +845,9 @@
       openProblem(id, { keepTrail: true, sequence }); return;
     }
     const scope = event.target.closest("[data-scope]");
-    if (scope) { state.scope = scope.dataset.scope; state.topic = ""; state.page = 1; render(); return; }
+    if (scope) { if (bookHash) navigate("#library"); state.scope = scope.dataset.scope; state.topic = ""; state.page = 1; render(); return; }
     const topic = event.target.closest("[data-topic]");
-    if (topic) { state.topic = state.topic === topic.dataset.topic ? "" : topic.dataset.topic; state.page = 1; render(); return; }
+    if (topic) { if (bookHash) navigate("#library"); state.topic = state.topic === topic.dataset.topic ? "" : topic.dataset.topic; state.page = 1; render(); return; }
     const clear = event.target.closest("[data-clear]");
     if (clear) { state[clear.dataset.clear] = ""; state.page = 1; render(); return; }
     const review = event.target.closest("[data-review]");
@@ -845,7 +869,14 @@
       event.preventDefault();
       adjacentProblem(event.key === "ArrowLeft" ? -1 : 1);
     }
-    if (event.key === "/" && !$("problem-dialog").open && !event.ctrlKey && !event.metaKey && !event.altKey && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) { event.preventDefault(); $("search").focus(); }
+    if (event.key === "/" && !$("problem-dialog").open && !event.ctrlKey && !event.metaKey && !event.altKey
+        && !event.isComposing && !["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) {
+      event.preventDefault();
+      const local = document.querySelector('#notebook:not([hidden]) > :not([hidden]) .find input[type="search"]');
+      if (local) return local.focus();
+      if (bookHash) navigate("#library");
+      $("search").focus();
+    }
   });
   $("export-review").addEventListener("click", () => {
     const payload = JSON.stringify({ schemaVersion: 1, repository: repo, reviewIds: [...reviews].sort(), attempts }, null, 2);
@@ -894,17 +925,182 @@
     document.body.removeAttribute("data-starting");
     document.querySelector(".sidebar-body").removeAttribute("inert");
   }
-  function openHash(saved) {
-    const hash = new URLSearchParams(location.hash.slice(1));
-    const id = hash.get("problem");
+  // Keep a single in-memory lesson and a single review store. Browser history holds
+  // navigation positions, never the answers or drafts from the exercise forms.
+  function replaceCatalog(hash) {
+    bookHash = lastBook = hash;
+    history.replaceState(history.state, "", hash);
+  }
+  function bookKey(params) {
+    return ["coins", "merge", "study", "topics"].find(key => params.has(key)) || "catalog";
+  }
+  function bookContext(hash) {
+    const params = new URLSearchParams(hash.slice(1)), key = bookKey(params);
+    const unit = key === "study" ? handbook?.unitFor(params) : null;
+    const label = { coins: "背包讲解", merge: "归并讲解", study: "专题研读", catalog: "年度笔记" }[key];
+    return { key, hash, label, unit };
+  }
+  function bookSequence(id) {
+    if (overlay.key === "coins") return model.lessonSequence(id, byId);
+    if (overlay.unit) return model.studySequence(id, overlay.unit, byId);
+    return { ids: [id], label: overlay.label };
+  }
+  function readFromBook(id, tab, button) {
+    overlay = bookContext(bookHash);
+    history.replaceState({ ...history.state, y: scrollY }, "", bookHash);
+    history.pushState({ overlay: bookHash, y: scrollY }, "", bookHash);
+    openProblem(id, { tab, sequence: bookSequence(id), sourceIndex: Number(button.dataset.sourceIndex || 0) });
+    returnFocus = button;
+  }
+  const bookAPI = {
+    problem: id => byId.get(id), noteContent, replaceCatalog, toggleReview,
+    updateMark: (button, problem) => setBookmarkButton(button, problem, true),
+    open: readFromBook,
+  };
+  function navigate(hash, extra = null, replace = false) {
+    if (replace) history.replaceState(null, "", hash);
+    else if (hash !== location.hash) {
+      history.replaceState({ ...history.state, ...extra, y: scrollY }, "", location.href);
+      history.pushState(extra, "", hash);
+    }
+    route();
+  }
+  function setScreen(key) {
+    const reading = Boolean(key);
+    selectScope();
+    $("library").hidden = reading;
+    const loaded = handbook && (!["topics", "study"].includes(key) || studiesReady);
+    $("notebook").hidden = !reading || (!loaded && $("notebook").firstElementChild?.dataset.intro !== key);
+    document.body.classList.toggle("in-topic", reading);
+    $("book-status").hidden = !reading || Boolean(loaded);
+    $("location-title").textContent = { catalog: "年度笔记 / 2026", coins: "专题研读 / 背包问题",
+      merge: "专题研读 / 归并与稳定性", topics: "专题研读", study: "专题研读" }[key] || "题目索引";
+    $("switch-view").href = reading ? "#library" : lastBook;
+    $("switch-view").textContent = reading ? "题目索引" : handbook ? "继续研读 →" : "浏览专题 →";
+    $("resume-reading").hidden = !reading || !readerReturn;
+    if (readerReturn) $("resume-reading").textContent = `← 回到第 ${readerReturn.id} 题`;
+    for (const a of document.querySelectorAll(".study-nav a")) {
+      const selected = a.hash === "#" + (key === "study" ? "topics" : key);
+      a.classList.toggle("selected", selected);
+      if (selected) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    }
+    document.querySelector(".skip-link").href = reading ? "#notebook" : "#question-list";
+  }
+  async function showBook(hash, y) {
+    const request = ++bookRequest;
+    const params = new URLSearchParams(hash.slice(1));
+    const key = bookKey(params);
+    const study = key === "study" || key === "topics";
+    bookHash = lastBook = hash;
+    setScreen(key);
+    if (!handbook || (study && !studiesReady)) {
+      const message = $("book-status").querySelector("span");
+      $("retry-book").hidden = true;
+      message.textContent = "正在加载讲解和笔记…";
+      try {
+        await window.ExplorerAssets.loadHandbook($("notebook").dataset, study);
+        if (request !== bookRequest) return;
+        handbook ||= window.mountHandbook(bookAPI);
+        if (study) studiesReady = true;
+      } catch (error) {
+        if (request !== bookRequest) return;
+        message.textContent = "专题加载失败。请重试，或回到题目索引。";
+        $("retry-book").hidden = false;
+        console.error(error);
+        return;
+      }
+      setScreen(key);
+    }
+    const target = handbook.show(params);
+    document.title = ($("notebook").querySelector(":scope > :not([hidden]) h1")?.textContent || "年度笔记") + " · 算法手记";
+    if (target && !Number.isFinite(y)) {
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView();
+      return;
+    }
+    $("notebook").focus({ preventScroll: true });
+    if (Number.isFinite(y)) {
+      // Chrome can follow the #coins fragment after popstate, overriding the saved position.
+      requestAnimationFrame(() => {
+        if (request === bookRequest) window.scrollTo(0, y);
+      });
+    } else window.scrollTo(0, 0);
+  }
+  async function route(saved, y) {
+    const params = new URLSearchParams(location.hash.slice(1));
+    const id = params.get("problem"), from = params.get("from");
+    if (["merge", "coins", "catalog", "section", "note", "study", "topics"].some(key => params.has(key))) {
+      // Old two-page links used a session key. A shared link may have only the ID.
+      const origin = params.get("reader") || history.state?.reader?.id;
+      readerReturn = savedReader(params, origin);
+      if (!readerReturn && byId.has(origin)) {
+        readerReturn = { id: origin, sequence: sequenceFor(origin), tab: "problem",
+          sourceIndex: 0, scrollTop: 0, search: location.search, page: state.page };
+      }
+      showBook(location.hash, y);
+      return;
+    }
+    if (byId.has(id) && ["coins", "merge", "catalog", "study"].includes(from)) {
+      const hash = history.state?.overlay || (from === "study"
+        ? "#" + new URLSearchParams({ study: params.get("unit") || "", focus: id }) : "#" + from);
+      if (bookHash !== hash) {
+        await showBook(hash, y);
+        if (bookHash !== hash || !handbook) return;
+      }
+      overlay = bookContext(hash);
+    } else {
+      if (bookHash) lastBookY = scrollY;
+      bookHash = "";
+      readerReturn = null;
+      ++bookRequest;
+      setScreen("");
+      document.title = "算法手记 · Raja";
+      if (Number.isFinite(y) || params.has("library")) window.scrollTo(0, y || 0);
+    }
     if (!byId.has(id)) return;
-    fromCoins = hash.get("from") === "coins";
     openProblem(id, {
-      updateHash: Boolean(saved), pathId: hash.get("path"),
-      tab: saved?.tab ?? (hash.get("tab") === "solution" ? "solution" : "problem"),
-      sequence: saved?.sequence, sourceIndex: saved?.sourceIndex, scrollTop: saved?.scrollTop,
+      updateHash: false, pathId: params.get("path"),
+      tab: saved?.tab ?? (params.get("tab") === "solution" ? "solution" : "problem"),
+      sequence: saved?.sequence || (overlay ? bookSequence(id) : null),
+      sourceIndex: saved?.sourceIndex, scrollTop: saved?.scrollTop,
     });
   }
-  window.addEventListener("hashchange", () => openHash());
-  openHash(initialReader);
+  $("retry-book").onclick = () => showBook(bookHash);
+  $("resume-reading").onclick = () => {
+    const saved = readerReturn;
+    if (!saved) return;
+    readerReturn = null;
+    const params = new URLSearchParams({ problem: saved.id });
+    if (saved.sequence.pathId) params.set("path", saved.sequence.pathId);
+    history.replaceState({ ...history.state, y: scrollY }, "", location.href);
+    history.pushState({ reader: saved }, "", "#" + params);
+    route(saved);
+  };
+  document.addEventListener("click", event => {
+    const a = event.target.closest("a[href]");
+    if (!a || a.target || event.defaultPrevented || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const hash = a.getAttribute("href");
+    if (hash === "#notebook" || hash === "#question-list") {
+      event.preventDefault();
+      const target = $(hash.slice(1));
+      target.tabIndex = -1;
+      target.focus({ preventScroll: true });
+      target.scrollIntoView();
+      return;
+    }
+    if (!/^#(coins|merge|catalog|note|section|library|topics|study)(?:[&=]|$)/.test(hash)) return;
+    event.preventDefault();
+    const resume = a.id === "switch-view" && !bookHash && handbook;
+    navigate(hash, a.matches("#reader .jump") && readerReturn ? { reader: readerReturn } : null);
+    if (resume) window.scrollTo(0, lastBookY);
+  });
+  window.addEventListener("popstate", () => {
+    const restore = () => route(savedReader(new URLSearchParams(location.hash.slice(1))), history.state?.y);
+    if (!$("problem-dialog").open) { restore(); return; }
+    onClosed = restore;
+    $("problem-dialog").close();
+  });
+  route(initialReader);
 })();

@@ -2,22 +2,45 @@
 (() => {
   "use strict";
 
-  function loadScript(url) {
+  function loadAsset(url, style = false) {
     return new Promise((resolve, reject) => {
-      const script = document.createElement("script");
+      const asset = document.createElement(style ? "link" : "script");
       function finish(ok) {
         clearTimeout(timeout);
-        script.onload = script.onerror = null;
-        script.remove();
-        if (ok) resolve(script);
+        asset.onload = asset.onerror = null;
+        if (!style || !ok) asset.remove();
+        if (ok) resolve(asset);
         else reject(new Error("资源加载失败"));
       }
       const timeout = setTimeout(() => finish(false), 15000);
-      script.onload = () => finish(true);
-      script.onerror = () => finish(false);
-      script.src = url;
-      document.head.append(script);
+      asset.onload = () => finish(true);
+      asset.onerror = () => finish(false);
+      if (style) {
+        asset.rel = "stylesheet";
+        asset.href = url;
+      } else asset.src = url;
+      document.head.append(asset);
     });
+  }
+
+  // The offline scripts only define functions. Nothing binds to the page until all are ready.
+  const bookAssets = new Map();
+  async function loadHandbook({ style, scripts, studyStyle, studyScripts }, study = false) {
+    const names = [style, ...scripts.split(" ")];
+    if (study) names.push(studyStyle, ...studyScripts.split(" "));
+    await Promise.all(names.map(name => {
+      if (!bookAssets.has(name)) {
+        const load = loadAsset("handbook/" + name, name.endsWith(".css"));
+        bookAssets.set(name, load.catch(error => { bookAssets.delete(name); throw error; }));
+      }
+      return bookAssets.get(name);
+    }));
+    if (!window.HANDBOOK_2026?.articles || !window.Lab || !window.mountLessons ||
+        !window.mountTransfer || !window.mountHandbook ||
+        (study && (!window.HANDBOOK_STUDIES || !window.mountStudies))) {
+      for (const name of names) if (name.endsWith(".js")) bookAssets.delete(name);
+      throw new Error("专题数据不完整");
+    }
   }
 
   // Bind each response to its own request, even when two reads finish out of order.
@@ -26,7 +49,7 @@
   function loadDetail(problem) {
     if (!problem.detailUrl) return Promise.resolve();
     if (!pending.has(problem)) {
-      const task = loadScript(problem.detailUrl).then(({ detail }) => {
+      const task = loadAsset(problem.detailUrl).then(({ detail }) => {
         if (detail?.id !== problem.id || !Array.isArray(detail.codes) ||
             detail.codes.length !== problem.sources.length ||
             !detail.codes.every(code => typeof code === "string")) {
@@ -46,7 +69,7 @@
     if (!container.querySelector("pre code[class^=language-]:not([data-highlighted])")) return;
     if (!window.hljs) {
       try {
-        loadingHighlight ||= loadScript("vendor/highlight/highlight.min.js");
+        loadingHighlight ||= loadAsset("vendor/highlight/highlight.min.js");
         await loadingHighlight;
       } catch (_) {
         // Plain code is already readable. Try again when a code tab is reopened.
@@ -60,5 +83,5 @@
     }
   }
 
-  window.ExplorerAssets = { loadDetail, highlight };
+  window.ExplorerAssets = { loadHandbook, loadDetail, highlight };
 })();

@@ -19,8 +19,61 @@ function loader() {
     document.currentScript.onload();
     document.currentScript = null;
   }
-  return {scripts, deliver, ...window.ExplorerAssets};
+  return {scripts, window, deliver, ...window.ExplorerAssets};
 }
+
+test("the notebook is lazy, shares concurrent loads and retries only failed files", async () => {
+  const { scripts, window, loadHandbook } = loader();
+  const assets = {style: "book-ab12.css", scripts: "book-cd34.js"};
+  assert.equal(scripts.length, 0);
+  const first = loadHandbook(assets);
+  const next = loadHandbook(assets);
+  assert.deepEqual(scripts.map(item => item.href || item.src),
+    ["handbook/book-ab12.css", "handbook/book-cd34.js"]);
+  scripts[0].onload();
+  scripts[1].onerror();
+  await Promise.all([assert.rejects(first), assert.rejects(next)]);
+  const retry = loadHandbook(assets);
+  assert.equal(scripts.length, 3);
+  assert.equal(scripts[2].src, "handbook/book-cd34.js");
+  Object.assign(window, {HANDBOOK_2026: {articles: "<article></article>"}, Lab: {},
+    mountLessons() {}, mountHandbook() {}, mountTransfer() {}});
+  scripts[2].onload();
+  await retry;
+  await loadHandbook(assets);
+  assert.equal(scripts.length, 3);
+});
+
+test("study assets load only on demand and a failed study does not block existing lessons", async () => {
+  const { scripts, window, loadHandbook } = loader();
+  const files = {style: "book.css", scripts: "book.js", studyStyle: "studies.css", studyScripts: "studies.js"};
+  Object.assign(window, { HANDBOOK_2026: {articles: "<article></article>"}, Lab: {},
+    mountLessons() {}, mountHandbook() {}, mountTransfer() {} });
+  const basic = loadHandbook(files);
+  assert.equal(scripts.length, 2);
+  scripts[0].onload();
+  scripts[1].onload();
+  await basic;
+  const extra = loadHandbook(files, true);
+  assert.equal(scripts.length, 4);
+  scripts[2].onload();
+  scripts[3].onerror();
+  await assert.rejects(extra);
+  await loadHandbook(files);
+  Object.assign(window, { HANDBOOK_STUDIES: {}, mountStudies() {} });
+  const retry = loadHandbook(files, true);
+  assert.equal(scripts.length, 5);
+  scripts[4].onload();
+  await retry;
+});
+
+test("the offline script list must deliver a complete notebook", async () => {
+  const { scripts, loadHandbook } = loader();
+  const request = loadHandbook({style: "book.css", scripts: "route.js model.js book.js"});
+  assert.equal(scripts.length, 4);
+  for (const item of scripts) item.onload();
+  await assert.rejects(request, /专题数据不完整/);
+});
 
 test("different detail requests may finish in either order, repeated reads share one request", async () => {
   const {scripts, deliver, loadDetail} = loader();

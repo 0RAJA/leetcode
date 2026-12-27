@@ -76,9 +76,9 @@ python scripts/build_catalog.py
 
 用浏览器打开 `docs/explorer/index.html`。生成脚本只读取 Git 已跟踪的相关文件，不扫描缓存；无需安装前端依赖。
 
-### 2026 交互手册
+### 年度笔记和专题研读
 
-在仓库根目录运行以下命令，再用浏览器打开 [手册](explorer/handbook/index.html) 或 [练习目录](explorer/handbook/index.html#catalog)。手册入口与复习导航各自独立。手册有自己的年度目录，无需加载完整题库。
+[题目索引](explorer/index.html)、[全部专题](explorer/index.html#topics)、[年度笔记](explorer/index.html#catalog)和[背包问题](explorer/index.html#coins)共用「算法手记」的导航、阅读器与复习记录。原 `handbook/index.html` 把旧链接的查询参数和片段转到统一入口。生成题库后，在仓库根目录运行以下命令，刷新本地的专题与笔记。
 
 ```bash
 python3 scripts/build_handbook.py
@@ -103,10 +103,13 @@ python3 scripts/build_handbook.py --check
 
 - 原文件决定顺序和范围。裸标题、TODO 和没有代码的笔记也保留。可在目录筛选多次出现、待补笔记和待核对代码。题号或平台存疑时先保留原文，核对后再修正来源。
 - 代码关联复用题库生成器和 Git 已跟踪的路径。新增题解纳入 Git 后，再运行两个生成器以同步本地题解库和手册。只有独立笔记或代码、未进入年度清单的题不会自动加入手册。原有提交前校验仍独立执行。
-- `docs/explorer/handbook/route.js` 是忽略的构建产物，含本版笔记、来源路径和讲解所用的函数。Pages 打包前自动生成，无须提交。已提交的原文链接定位至构建时的版本，本地改动显示标记，避免行号指向旧内容。
-- 导读维护在 `handbook/book.js` 的 `guides`，章节没有导读也能显示。比较路径沿用 `docs/explorer/learning-paths.js`，仅显示全部题目都在年度清单内的路径。讲解正文、演示和计算模型分别在 `docs/explorer/handbook/` 下的 `index.html`、`lessons.js` 与 `model.js`。新增记录无需改这些文件。
-- 背包练习由 `handbook/transfer.js` 提供。题库中的五题和复习入口沿用 `knapsack-state` 路径。修改后按[背包往返步骤](handbook-study/integration.md)核对手册与题库，尤其注意阅读队列、历史代码版本和手动自评。
+- `docs/explorer/handbook/route.js` 和 `study-data.js` 都由生成器维护，前者包含笔记、来源路径、实验函数、实验正文和研读目录，后者包含分步研读的详细内容。Pages 打包前自动生成，无须提交。原文链接定位至构建时的提交，本地有改动的文件只显示标记。
+- 分步研读按文件放在 [handbook/topics](explorer/handbook/topics/)。参照 [dynamic.json](explorer/handbook/topics/dynamic.json) 增加主题或向已有的 `steps` 添加题号与推导提示。用稳定的 `key` 组成 `#study=名称` 链接。题名、原笔记和实现由题号关联，不复制到专题。一个题号在研读顺序中只编排一次，多次原始记录一起呈现。卡码网题号保留平台前缀。不要给待核对条目猜编号。
+- `example` 依次写入题目、状态和该步理由，`change` 包含单一条件变化及推导，`practice` 包含问题、提示与核对。示例是手工推演，修改数值或算法后须独立复算。生成器检查引用、重复和结构。新增题目可先进入年度目录，后续再补研读。运行 `node docs/handbook-study/check_model.cjs --coverage` 查看还未编排的条目。
+- 正文维护在 `docs/explorer/handbook/articles.html`。导读在 `handbook/book.js` 的 `guides`，没有导读的章节仍能阅读。演示、模型和独立练习分别由 `lessons.js`、`model.js` 和 `transfer.js` 实现。新增练习记录无需修改这些文件。
+- 讲解小节与题目的关系在 `study-model.js` 的 `lessons`，比较路径沿用 `learning-paths.js`。年度目录仅显示整条路径都收录的对照组。修改后按[背包往返步骤](handbook-study/integration.md)核对两种切题顺序、历史版本和手动自评。
 - 修改讲解对应的 Go 代码后，运行下方测试并复核高亮与状态转移。可用 `node docs/handbook-study/check_model.cjs` 做有限枚举。枚举和源码锚点不能代替对新算法的正确性检查。
+- 子集沿用 `#study=subset-start`。题目关联与导语在 `topics/branching.json`，`subsets-model.js` 产生按下标区分的快照，`subsets-tree.js` 从轨迹画树，`subsets.js` 负责讲解、按需读取原题代码、标行和迁移练习。视图限 1 到 3 个一位非负整数，模型测试覆盖到 4 个。修改第 78、90 题实现或更换历史版本时，检查 `sourceIndex`、行锚点和 [Go 对照脚本](handbook-study/check_subsets.py) 使用的文件。第 78 题错误版只在副本改一行。
 
 ### 预览与 Pages 相同的加载方式
 
@@ -121,7 +124,8 @@ python3 scripts/build_site.py
 直接打开 `docs/explorer/index.html` 仍使用完整的 `data.js`，便于离线阅读和调试。Pages 上传 `.cache/pages`。性能对比请使用打包版。
 
 - 打包器把 `style.css` 内联到首页，并将标记区间替换为一个带内容指纹的索引脚本。索引保留笔记搜索、排序、题解版本路径和手册关联题号。调整首页依赖时一并核对 `scripts/build_site.py` 的 `SCRIPTS` 顺序和 HTML 标记。
-- 打开题目才请求 `details/` 下对应的题面和各版代码。高亮库在查看含代码的内容时加载，失败仍可看纯文本。手册目录继续使用 `handbook/route.js`，构建时只把有关联代码的题号带给题库。打包后的手册为本地脚本和样式添加内容指纹参数，减少新版正文误用旧缓存的概率。
+- 首页只请求 HTML 和索引。打包时从正文提取带 `data-intro` 的首段，直达背包时可以先读。打包器按 `#notebook` 上的 `data-scripts` 和 `data-style` 生成带指纹的脚本与样式。额外的 `data-study-scripts` 和 `data-study-style` 仅在进入全部专题或分步研读时加载。直达页面会并行预加载所需资源。
+- 打开题目或历史实现才请求 `details/` 下对应的题面和各版代码。高亮库在查看含代码的内容时加载，失败仍可看纯文本。对比首屏用[相同环境下的打包版](handbook-study/first-load.md)，分别检查首页、直达讲解和首次打开题目。
 - 原有 `data.js` 随站保留，用于兼容旧页面。提交钩子和索引回写流程不需要维护新的分片。遇到旧标签页中某题详情持续失败，可刷新索引再打开，部署后旧指纹文件可能已经移除。
 
 ### 生成器与导航测试
@@ -130,9 +134,15 @@ python3 scripts/build_site.py
 
 ```bash
 python scripts/build_catalog.py --check
+python scripts/build_handbook.py --check
 python -m unittest discover -s scripts -p "test_*.py"
-node --test scripts/study-model.test.cjs scripts/assets.test.cjs
+node --test scripts/study-model.test.cjs scripts/assets.test.cjs scripts/subsets-model.test.cjs
+node docs/handbook-study/check_model.cjs --coverage
+# 子集模型或相关 Go 代码有变动时，在临时目录核对原函数、保存顺序和关键事件
+python3 -B docs/handbook-study/check_subsets.py
 ```
+
+修改交互时，在仓库根目录运行 `python3 -m http.server 8000 --bind 127.0.0.1 --directory docs`，然后用浏览器打开[逐帧回归页](http://127.0.0.1:8000/handbook-study/check_interaction.html)。它在三种宽度下检查演示的按钮坐标、边界焦点和横向溢出，覆盖所有研读例子。通过后再手动检查一次从专题切题和返回的位置。
 
 `--check` 只检查是否过期，不写文件；若提示过期，重新生成。Actions 也会运行这些检查。题解代码另跑改动包的 Go 测试。
 

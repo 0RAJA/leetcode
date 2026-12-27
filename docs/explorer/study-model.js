@@ -79,5 +79,37 @@
     return unique.includes(id) ? { ids: unique, label } : { ids: [id], label: "单题阅读" };
   }
 
-  return { catalogSummary, relatedProblems, chooseReview, validAttempts, readingSequence };
+  // An article follows the derivation. The catalog's comparison path keeps its own order.
+  const lessons = [
+    { key: "coins", title: "背包问题", steps: [
+      ["518", "combo"], ["377", "order"], ["322", "min"], ["416", "once-targets"], ["494", "once-targets"]
+    ] },
+    { key: "merge", title: "归并排序与稳定性", steps: [["148", "merge"]] }
+  ];
+  function lessonFor(id) {
+    return lessons.find(lesson => lesson.steps.some(([key]) => key === id));
+  }
+  function studyFor(id, index) {
+    return index.find(unit => unit.ids.includes(id));
+  }
+  function studySequence(id, unit, knownIds) {
+    if (!unit) return { ids: [id], label: "专题研读" };
+    return readingSequence(id, unit.ids.filter(key => knownIds.has(key)), unit.title + " · 研读顺序");
+  }
+  function lessonSequence(id, knownIds) {
+    const lesson = lessonFor(id);
+    if (!lesson) return { ids: [id], label: "年度笔记" };
+    const ids = lesson.steps.map(([key]) => key).filter(key => knownIds.has(key));
+    return readingSequence(id, ids, lesson.title + " · 讲解顺序");
+  }
+
+  // Only annotate the literal discrepancy while it still exists in the original notes.
+  function noteCheck(id, text) {
+    if (!/dp\[i\]\+=dp\[i-(coin|num)\]\+1/.test(text.replace(/\s/g, ""))) return "";
+    if (id === "518") return "用面额 1 凑 1，只有一种拿法。执行语句只累加来源格的方案数，按笔记里的 +1 试算会得到 2。";
+    if (id === "494") return "只给一个 0，目标也为 0，+0 和 −0 是两种表达式。执行时原计数翻倍，按笔记里的额外 +1 试算会得到 3。";
+    return "";
+  }
+  return { catalogSummary, relatedProblems, chooseReview, validAttempts, readingSequence,
+    lessons, lessonFor, lessonSequence, studyFor, studySequence, noteCheck };
 });

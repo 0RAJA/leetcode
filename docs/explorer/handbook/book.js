@@ -1,12 +1,18 @@
 /* 路线来自原笔记。题号用于复用资料，章节和出现位置决定阅读顺序。 */
-(() => {
+window.mountHandbook = function mountHandbook(app) {
   "use strict";
   const $ = id => document.getElementById(id);
   const esc = value => String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;").replaceAll('"', "&quot;");
   const url = (key, value) => "#" + new URLSearchParams({ [key]: value });
   const data = window.HANDBOOK_2026;
-  const entries = data?.sections.flatMap(section => section.entries.map(
+  const notebook = $("notebook");
+  const model = window.StudyModel;
+  // The build inserts only the reviewed article markup. Notes and solutions are rendered separately.
+  notebook.innerHTML = data.articles;
+  window.mountLessons();
+  window.mountTransfer();
+  const entries = data.sections.flatMap(section => section.entries.map(
     (item, index) => ({ ...item, section, index }))) || [];
   const files = id => data?.sources[id] || [];
   const byId = new Map();
@@ -16,11 +22,6 @@
   }
   const paths = (window.LEETCODE_PATHS?.paths || []).filter(p => p.steps.every(s => byId.has(s.id)));
   const reader = $("reader");
-  document.querySelector(".skip").addEventListener("click", event => {
-    event.preventDefault();
-    $("content").focus();
-    $("content").scrollIntoView();
-  });
   const blob = (path, line) => {
     if (data?.localFiles?.includes(path)) return null;
     const name = path.split("/").map(encodeURIComponent).join("/");
@@ -30,20 +31,22 @@
   const out = (href, text) => href
     ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)} ↗</a>`
     : `<small>${esc(text)}（本地改动）</small>`;
-  const pack = paths.find(path => path.id === "knapsack-state")?.steps || [];
-  const inPack = id => pack.some(step => step.id === id);
-  const lesson = id => id === "148" ? "merge" : inPack(id) ? "coins" : null;
-  const readerUrl = id => `../index.html#problem=${encodeURIComponent(id)}&path=knapsack-state&resumeReader=1`;
-  $("review-links").innerHTML = pack.map(({ id }) =>
-    `<a href="../index.html#problem=${encodeURIComponent(id)}&amp;path=knapsack-state&amp;from=coins">${esc(id)} · ${esc(byId.get(id)[0].title)}</a>`).join("");
+  const index = data.studyIndex || [];
+  const study = id => model.studyFor(id, index);
+  const lesson = id => model.lessonFor(id)?.key || (study(id) && "study=" + study(id).key);
+  const unitFor = params => index.find(unit => unit.key === params.get("study")) || study(params.get("focus"));
+  function readButton(id, title, tab = "problem") {
+    if (!app.problem(id)) return "";
+    return `<button type="button" data-read="${esc(id)}" data-tab="${tab}">${esc(title)}</button>`;
+  }
+  const cards = model.lessonFor("518").steps.map(([id]) => [
+    id, readButton(id, id + " · " + app.problem(id)?.title)
+  ]);
+  $("review-links").innerHTML = cards.map(([, button]) => button).join("");
+  $("once-links").innerHTML = cards.filter(([id]) => ["416", "494"].includes(id)).map(([, button]) => button).join("");
   const name = section => section.title.replace(/^top 100$/i, "Top 100");
   const number = n => String(n).padStart(2, "0");
-  const missing = `目录未能加载。<a href="">重新加载</a> 或 ${out(blob("2026/README.md"), "阅读原笔记")}。
-    <p>本地首次使用请在仓库根目录运行 <code>python3 scripts/build_handbook.py</code>。</p>`;
-
-  $("chapters").innerHTML = data ? data.sections.map(section => `<a href="${url("section", section.title)}">
-    ${esc(name(section))}<small>${section.entries.length}</small></a>`).join("") : missing;
-  for (const block of document.querySelectorAll("[data-source]")) {
+  for (const block of notebook.querySelectorAll("[data-source]")) {
     const snip = data?.snippets[block.dataset.source];
     if (!snip) {
       block.querySelector("div").textContent = "当前版本未提取到此函数，请查看原题文件。";
@@ -89,7 +92,7 @@
   function catalog(params) {
     const concepts = entries.filter(e => e.kind === "concept").length;
     reader.innerHTML = `<p class="kicker">2026 <i></i> ${out(blob("2026/README.md"), "我的原笔记")}</p>
-      <h1>练习目录</h1>
+      <h1>年度笔记</h1>
       <p class="lead">${data.sections.length} 章 · ${entries.length} 条记录，含 ${concepts} 条概念笔记。保留每次重访的思路，同一道题共用实现。</p>
       <div class="find"><input type="search" id="query" aria-label="搜索练习" placeholder="搜索题号、题名或笔记内容" autocomplete="off">
         <select id="scope" aria-label="筛选记录"><option value="">全部记录</option><option value="repeat">多次出现</option>
@@ -119,7 +122,7 @@
       const state = new URLSearchParams();
       if (text) state.set("q", query.value);
       if (filter) state.set("scope", filter);
-      history.replaceState(null, "", active ? "#catalog&" + state : "#catalog");
+      app.replaceCatalog(active ? "#catalog&" + state : "#catalog");
     }
     query.oninput = scope.onchange = search;
     if (query.value || scope.value) search();
@@ -160,42 +163,34 @@
       <div class="sources">${links.join("")}</div></div>`;
   }
   function chapter(section) {
-    reader.innerHTML = `<p class="kicker"><a href="#catalog">← 练习目录</a><i></i> 第 ${number(data.sections.indexOf(section) + 1)} 章</p>
+    reader.innerHTML = `<p class="kicker"><a href="#catalog">← 年度笔记</a><i></i> 第 ${number(data.sections.indexOf(section) + 1)} 章</p>
       <h1>${esc(name(section))}</h1>
       <p class="sources">${section.entries.length} 条记录 ${section.links.map((link, i) =>
         out(link.url, link.title === section.title ? "原题单" : "理论基础" + (i ? " " + (i + 1) : ""))).join("")}</p>
       ${guide(section)}
       <div class="listing">${entries.filter(e => e.section === section).map(e => row(e)).join("")}</div>`;
   }
-  // 只处理仓库笔记使用的代码围栏和行内代码，不直接插入 Markdown 中的 HTML。
-  function prose(text) {
-    if (!text) return '<p class="foot">这里暂时只记了题名。</p>';
-    return text.split(/^\s*```[^\n]*$/gm).map((part, i) => i % 2
-      ? `<pre>${esc(part.trimEnd().replace(/^\n/, ""))}</pre>`
-      : `<div class="excerpt">${esc(part.trim()).replace(/`([^`\n]+)`/g, "<code>$1</code>")}</div>`).join("");
+  function noteBody(item) {
+    const check = model.noteCheck(item.id, item.note);
+    const body = item.note ? app.noteContent(item.note).outerHTML : '<p class="foot">这里暂时只记了题名。</p>';
+    return body + (check ? `<p class="meaning"><strong>对照实现　</strong>${esc(check)}</p>` : "");
   }
-  function note(group, from, line, params) {
+  function note(group, from, line) {
     const e = group.find(x => x.section.title === from && x.line === line) ||
       group.find(x => x.section.title === from) || group[0];
     const nearby = entries.filter(x => x.section === e.section);
     const sources = files(e.id);
     const link = lesson(e.id);
-    const fromReader = link === "coins" && params.get("reader") === e.id;
-    const fromLesson = link === "coins" && params.get("fromLesson") === "1";
-    const suffix = fromReader ? "&amp;reader=" + encodeURIComponent(e.id) : fromLesson ? "&amp;resume=1" : "";
-    const toCode = "../index.html#problem=" + encodeURIComponent(e.id) +
-      (fromLesson ? "&amp;path=knapsack-state&amp;tab=solution&amp;from=coins" : "");
     const related = paths.filter(path => path.steps.some(step => step.id === e.id));
     const ordered = [e, ...group.filter(x => x !== e)];
     reader.innerHTML = `<p class="kicker"><a href="${url("section", e.section.title)}">← ${esc(name(e.section))}</a>
       <i></i>${e.kind === "problem" ? esc(e.id) : status(e)}</p>
       <h1>${esc(e.title)}</h1>
-      ${link ? `<a class="jump" href="#${link}${suffix}">${fromLesson ? "← 返回实验" : "读交互讲解 · " + (link === "merge" ? "归并排序与稳定性" : "背包与状态定义") + " →"}</a>` : ""}
-      ${fromReader ? `<a class="jump" href="${esc(readerUrl(e.id))}">返回题库阅读位置 →</a>` : ""}
+      ${link ? `<a class="jump" href="#${link}&amp;focus=${encodeURIComponent(e.id)}">专题研读 · ${esc((model.lessonFor(e.id) || study(e.id)).title)} →</a>` : ""}
       ${ordered.map(item => `<h2>我的笔记 · ${esc(name(item.section))}</h2>
-        ${prose(item.note)}<p class="foot">${out(blob("2026/README.md", item.line), "原文 · 第 " + item.line + " 行")}</p>`).join("")}
+        ${noteBody(item)}<p class="foot">${out(blob("2026/README.md", item.line), "原文 · 第 " + item.line + " 行")}</p>`).join("")}
       ${sources.length ? `<h2>我的实现</h2><p class="sources">
-        <a href="${toCode}">在题解库中阅读 →</a>
+        ${readButton(e.id, "题面与练习")}${readButton(e.id, "对照完整题解", "solution")}
         ${sources.map(s => out(blob(s.path), (s.kind === "current" ? "当前" : "历史") + " · " + s.path.split("/").slice(-2).join("/"))).join("")}</p>`
         : e.kind === "concept" ? "" : `<p class="foot">${e.kind === "unresolved" ? "题号还需核对，暂不关联代码。" : "题库中暂未找到对应的代码记录。"}</p>`}
       ${related.map(p => comparison(p, e.id)).join("")}
@@ -204,69 +199,112 @@
         return item ? `<a href="${noteLink(item)}"><small>${label}</small>${esc(item.title)}</a>` : "<span></span>";
       }).join("")}</nav>`;
   }
-  // 只在离开实验时暂存。后退使用该历史条目，跨页的「返回实验」使用本标签页快照。
-  const lessonKey = "raja-leetcode-coins-v1";
-  let origin, lastVisit;
-  function remember() {
-    if ($("coins").hidden) return;
-    lastVisit = { origin, y: window.scrollY, lesson: window.CoinsLesson?.read(), exercise: window.Transfer?.read() };
-    try { history.replaceState({ coins: lastVisit }, ""); } catch (_) { /* 文件模式可能禁用历史 API。 */ }
-    try { sessionStorage.setItem(lessonKey, JSON.stringify(lastVisit)); } catch (_) { /* 仍可页内返回。 */ }
+
+  async function loadHistory(problem, panel) {
+    if (panel.dataset.loading || panel.querySelector("pre")) return;
+    panel.dataset.loading = "true";
+    panel.textContent = "正在读取历史实现…";
+    try {
+      await window.ExplorerAssets.loadDetail(problem);
+      const archives = problem.sources.filter(s => s.kind !== "current");
+      const title = problem.id === "322"
+        ? '<p class="meaning">旧版按面额扩展，当前版按最后一枚分组。两种顺序都允许复用。比较同一个代价两次不改变最小值，计数时却会多算。</p>' : "";
+      panel.innerHTML = title + '<label>历史版本 <select></select></label><pre tabindex="0"><code class="language-go"></code></pre><small></small>';
+      const select = panel.querySelector("select");
+      archives.forEach((source, index) => select.add(new Option(source.path, String(index))));
+      function display() {
+        const source = archives[select.selectedIndex];
+        const code = panel.querySelector("code");
+        code.removeAttribute("data-highlighted");
+        code.textContent = source.code;
+        panel.querySelector("small").innerHTML = out(blob(source.path), "查看源文件");
+        window.ExplorerAssets.highlight(panel);
+      }
+      select.onchange = display;
+      display();
+    } catch (_) {
+      panel.innerHTML = '<p class="code-error">历史实现未能加载。<button type="button">重试</button></p>';
+      panel.querySelector("button").onclick = () => loadHistory(problem, panel);
+    } finally {
+      delete panel.dataset.loading;
+    }
   }
-  function previousVisit(params) {
-    if (history.state?.coins) return history.state.coins;
-    if (params.get("resume") !== "1") return null;
-    if (lastVisit) return lastVisit;
-    try { return JSON.parse(sessionStorage.getItem(lessonKey)); } catch (_) { return null; }
+
+  function attachSources(block) {
+    const id = block.dataset.source, problem = app.problem(id);
+    const group = byId.get(id);
+    if (!problem || !group) return;
+    const shelf = document.createElement("section");
+    shelf.className = "shelf";
+    const hasHistory = problem.sources.some(source => source.kind !== "current");
+    const options = [["note", "我的笔记"], ["go", "Go 实现"]];
+    if (hasHistory) options.push(["archive", "历史版本"]);
+    shelf.innerHTML = `<div class="shelf-bar"><b>${esc(id)} · ${esc(problem.title)}</b>
+      <button type="button" class="save" data-star="${esc(id)}"></button></div>
+      <div class="tabs">${options.map(([key, title]) =>
+        `<button type="button" data-panel="${key}" aria-expanded="false" aria-controls="part-${id}-${key}">${title}</button>`).join("")}
+        ${readButton(id, "题面与练习 →")}</div>
+      ${options.map(([key]) => `<div hidden id="part-${id}-${key}" data-part="${key}"></div>`).join("")}`;
+    block.before(shelf);
+    block.open = true;
+    $("part-" + id + "-go").append(block);
+    const notePanel = $("part-" + id + "-note");
+    notePanel.innerHTML = group.map(item =>
+      `<small>2026 · ${esc(name(item.section))}　${out(blob("2026/README.md", item.line), "原文")}</small>${noteBody(item)}`).join("");
+    for (const button of shelf.querySelectorAll("[data-panel]")) {
+      button.onclick = () => {
+        const open = button.getAttribute("aria-expanded") === "false";
+        for (const entry of shelf.querySelectorAll("[data-panel]")) {
+          const active = open && entry === button;
+          entry.setAttribute("aria-expanded", String(active));
+          $(entry.getAttribute("aria-controls")).hidden = !active;
+        }
+        if (!open) return;
+        if (button.dataset.panel === "archive") loadHistory(problem, $(button.getAttribute("aria-controls")));
+        if (button.dataset.panel === "note") window.ExplorerAssets.highlight(notePanel);
+      };
+    }
   }
-  document.addEventListener("click", event => {
-    if (event.target.closest("a[href]")) remember();
+  for (const block of notebook.querySelectorAll("[data-source]")) attachSources(block);
+  function refreshReviews() {
+    for (const button of notebook.querySelectorAll("[data-star]")) {
+      app.updateMark(button, app.problem(button.dataset.star));
+    }
+  }
+  notebook.addEventListener("click", event => {
+    const mark = event.target.closest("[data-star]");
+    if (mark) app.toggleReview(mark.dataset.star);
+    const read = event.target.closest("[data-read]");
+    if (read) app.open(read.dataset.read, read.dataset.tab, read);
   });
-  window.addEventListener("pagehide", remember);
-  function navigate(initial = false) {
-    const hash = location.hash.slice(1) || "merge";
-    if (hash === "content") return;
-    const params = new URLSearchParams(hash);
-    const coins = params.has("coins");
-    const article = coins || hash === "merge";
-    $("merge").hidden = hash !== "merge";
-    $("coins").hidden = !coins;
-    reader.hidden = article;
-    const group = byId.get(params.get("note"));
-    const section = data?.sections.find(s => s.title === (params.get("section") || params.get("from")));
-    const visit = coins && previousVisit(params);
-    if (coins) {
-      if (visit) {
-        window.CoinsLesson?.restore(visit.lesson);
-        window.Transfer?.restore(visit.exercise);
-      }
-      origin = visit?.origin || params.get("reader");
-      const back = $("return-reader");
-      back.hidden = !inPack(origin);
-      if (!back.hidden) {
-        back.href = readerUrl(origin);
-        back.textContent = "← 返回第 " + origin + " 题的阅读位置";
-      }
-    } else if (!article) {
-      if (!data) reader.innerHTML = missing;
-      else if (group) note(group, params.get("from"), Number(params.get("line")), params);
+
+  const studies = document.createElement("section");
+  studies.id = "studies";
+  notebook.append(studies);
+  let showStudies;
+  function show(params) {
+    const unit = unitFor(params);
+    const fallback = params.has("study") && !unit && byId.get(params.get("focus"));
+    const key = params.has("coins") ? "coins" : params.has("merge") ? "merge"
+      : !fallback && (params.has("topics") || params.has("study")) ? "studies" : "reader";
+    for (const id of ["coins", "merge", "reader", "studies"]) $(id).hidden = id !== key;
+    if (key === "studies") {
+      showStudies ||= window.mountStudies({ app, studies, index, byId, noteLink, noteBody, status, readButton, esc });
+      const target = showStudies(params, unit);
+      refreshReviews();
+      return target;
+    }
+    if (key === "reader") {
+      const group = fallback || byId.get(params.get("note"));
+      const section = data.sections.find(s => s.title === params.get("section"));
+      if (group) note(group, params.get("from"), Number(params.get("line")));
       else if (section) chapter(section);
       else catalog(params);
     }
-    const active = coins ? "#coins" : article ? "#merge" : section ? url("section", section.title) : "#catalog";
-    document.querySelectorAll("header nav a, aside a").forEach(a => {
-      if (a.getAttribute("href") === active) a.setAttribute("aria-current", "page");
-      else a.removeAttribute("aria-current");
-    });
-    document.title = (document.querySelector("main > :not([hidden]) h1")?.textContent || "练习目录") + " · 2026 算法手册";
-    if (!initial) {
-      window.scrollTo(0, 0);
-      $("content").focus({ preventScroll: true });
-    }
-    if (Number.isFinite(visit?.y)) requestAnimationFrame(() => {
-      if (!$("coins").hidden) window.scrollTo(0, visit.y);
-    });
+    refreshReviews();
+    const focus = params.get("focus");
+    const target = model.lessonFor(focus)?.steps.find(([id]) => id === focus)?.[1];
+    return target && $(key).contains($(target)) ? $(target) : null;
   }
-  window.addEventListener("hashchange", () => navigate());
-  navigate(true);
-})();
+  return { show, refreshReviews, unitFor };
+};

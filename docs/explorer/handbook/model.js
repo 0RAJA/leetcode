@@ -75,6 +75,16 @@
     return solutions.filter(a => a.length === length);
   }
 
+  // 先列出原题的所有写入顺序，再按新规则分组，保留被排除的反例。
+  function bufferRuns(target) {
+    const allowed = [], rejected = [];
+    for (const path of enumerate([2, 3], target, "order")) {
+      const consecutive = path.some((n, i) => n === 3 && path[i - 1] === 3);
+      (consecutive ? rejected : allowed).push(path);
+    }
+    return { allowed, rejected };
+  }
+
   function smallestDifference(mode) {
     // 面额互异，升序输入。依次最小化目标、面额数、字典序。
     for (let t = 0; t <= 8; t++) {
@@ -89,7 +99,7 @@
       }
     }
   }
-  const model = { merge, coins, enumerate, smallestDifference };
+  const model = { merge, coins, enumerate, bufferRuns, smallestDifference };
   if (typeof module === "object") module.exports = model;
   else root.Lab = model;
 })(globalThis);

@@ -23,7 +23,9 @@
 }
 
 body {
+  --rail-width: 232px;
   margin: 0;
+  padding-left: var(--rail-width);
   color: var(--ink);
   background: var(--paper);
   font: 15px/1.7 var(--sans);
@@ -49,6 +51,21 @@ button, select, input {
   min-height: 44px;
 }
 
+select {
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+@media (forced-colors: none) {
+  select {
+    appearance: none;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3.5 6 8 10.5 12.5 6' fill='none' stroke='%2353647c' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 10px center;
+    background-size: 16px;
+  }
+}
+
 button:disabled {
   opacity: .5;
   cursor: default;
@@ -63,7 +80,7 @@ button[hidden], [hidden] {
   display: none !important;
 }
 
-button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, pre:focus-visible {
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, summary:focus-visible, pre:focus-visible {
   outline: 3px solid #6a96e3;
   outline-offset: 3px;
 }
@@ -102,7 +119,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   inset: 0 auto 0 0;
   display: flex;
   flex-direction: column;
-  width: 232px;
+  width: var(--rail-width);
   background: var(--sidebar);
   border-right: 1px solid var(--line);
 }
@@ -148,6 +165,22 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   color: var(--muted);
   font-size: 12px;
   font-weight: 500;
+}
+
+.study-nav {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 22px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--line);
+}
+
+.study-nav .scope-button {
+  min-height: 44px;
+}
+
+.study-nav .scope-button i {
+  font-size: 12px;
 }
 
 .scope-nav {
@@ -315,7 +348,7 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 
 /* Compact overview: leave the page to the actual questions. */
 .workspace {
-  margin-left: 232px;
+  margin-inline: auto;
   padding: 0 40px;
   max-width: 1760px;
 }
@@ -331,7 +364,82 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   letter-spacing: .035em;
 }
 
+#crumb {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  font: 14px/1.5 var(--sans);
+  letter-spacing: normal;
+}
+
+#switch-view, #resume-reading, #book-status button {
+  color: var(--accent);
+  font: 600 14px/1.5 var(--sans);
+}
+
+#switch-view, #resume-reading {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  white-space: nowrap;
+}
+
+#resume-reading {
+  padding: 0;
+}
+
+#switch-view:hover, #resume-reading:hover, #book-status button:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+  text-underline-offset: .25em;
+}
+
+/* The chapter heading and lead can be shown before the catalog script arrives. */
+#notebook {
+  --rust: #984521;
+  --serif: "Songti SC", "STSong", "Noto Serif CJK SC", serif;
+  max-width: 770px;
+  margin: 0 auto;
+  padding: 36px 0 92px;
+  font-size: 16px;
+  line-height: 1.86;
+  overflow-wrap: anywhere;
+}
+#notebook h1, #notebook h2 { font-family: var(--serif); font-weight: 700; text-wrap: pretty; line-height: 1.4; }
+#notebook h1 { font-size: clamp(28px, 3.1vw, 40px); font-weight: 750; letter-spacing: .015em; margin: 0 0 18px; text-wrap: balance; }
+#notebook h1 > span { display: inline-block; max-width: 100%; color: inherit; }
+#notebook .lead { margin: 12px 0; font-size: 18px; color: #414f63; line-height: 1.85; }
+#notebook:has(> [data-intro]) { padding-bottom: 0; }
+@media (max-width: 740px) {
+  #notebook { padding: 22px 0 64px; }
+  #notebook .lead { font-size: 17px; }
+}
+
+#book-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+
+#book-status a {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
+#book-status, .feedback-note {
+  margin: 16px 0;
+  padding: 12px 16px;
+  border-left: 3px solid #87a8dc;
+  background: var(--accent-soft);
+  color: #324b6d;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+
 .topbar > div {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 21px;
@@ -649,7 +757,6 @@ h2 {
 .select-wrap {
   display: flex;
   min-width: 116px;
-  padding: 0 6px;
   background: #fff;
   border: 1px solid #cfd6e1;
   border-radius: 6px;
@@ -658,9 +765,9 @@ h2 {
 .select-wrap select {
   width: 100%;
   max-width: 175px;
-  padding: 8px 8px 8px 3px;
+  padding: 8px 32px 8px 10px;
   color: #53647c;
-  background: transparent;
+  background-color: transparent;
   border: 0;
   font-size: 13px;
   outline-offset: 0;
@@ -1001,6 +1108,10 @@ button.topic-tag:hover {
   text-decoration: underline;
 }
 
+body[data-starting].in-topic .hero, body[data-starting].in-topic .stats {
+  display: none;
+}
+
 [data-starting] .index-section, [data-starting] .main-footer {
   visibility: hidden;
 }
@@ -1034,19 +1145,32 @@ button.topic-tag:hover {
 }
 
 @media (max-width: 540px) {
-  .topbar > span {
-    display: none;
-  }
-
   #random-review {
     flex-shrink: 0;
     white-space: nowrap;
   }
 
-  .topbar > div {
-    width: 100%;
+  #crumb {
+    font-size: 13px;
+  }
+
+  #crumb:has(#resume-reading:not([hidden])) #location-title {
+    display: none;
+  }
+
+  body:not(.in-topic) #crumb:not(:has(#resume-reading:not([hidden]))) {
+    display: none;
+  }
+
+  body:not(.in-topic) .topbar > div {
+    flex: 1;
     justify-content: space-between;
-    gap: 8px;
+    gap: 6px;
+  }
+
+  .in-topic #blog-link, .in-topic #readme-link,
+  .topbar:has(#resume-reading:not([hidden])) :is(#blog-link, #readme-link) {
+    display: none;
   }
 }
 
@@ -1744,13 +1868,12 @@ body:has(.reader[open]) {
   min-width: 100px;
   max-width: 100%;
   width: 150px;
-  padding: 8px 10px;
+  padding: 8px 32px 8px 10px;
   color: var(--ink);
   border: 1px solid var(--line);
   border-radius: 5px;
-  background: #fff;
+  background-color: #fff;
   font-size: 12px;
-  text-overflow: ellipsis;
 }
 
 .code-actions {
@@ -2450,12 +2573,11 @@ body:has(.reader[open]) {
 }
 
 @media (max-width: 1180px) {
-  .sidebar {
-    width: 210px;
+  body {
+    --rail-width: 210px;
   }
 
   .workspace {
-    margin-left: 210px;
     padding: 0 28px;
   }
 
@@ -2538,6 +2660,22 @@ body:has(.reader[open]) {
 
 }
 
+@media (max-width: 1080px) {
+  .filters {
+    display: grid;
+    grid-template-columns: 1fr minmax(154px, 1fr) 1fr 1fr;
+  }
+
+  .search-box {
+    grid-column: 1 / -1;
+  }
+
+  .select-wrap, .select-wrap select {
+    min-width: 0;
+    max-width: none;
+  }
+}
+
 @media (max-width: 900px) {
   .workspace {
     padding-right: 22px;
@@ -2578,19 +2716,6 @@ body:has(.reader[open]) {
     gap: 8px;
   }
 
-  .select-wrap {
-    flex: 1;
-    min-width: 108px;
-  }
-
-  .select-wrap select {
-    max-width: none;
-  }
-
-  .search-box {
-    flex-basis: 100%;
-  }
-
   .question-table th:nth-child(2), .question-table td:nth-child(2) {
     display: none;
   }
@@ -2614,6 +2739,10 @@ body:has(.reader[open]) {
 }
 
 @media (max-width: 740px) {
+  body {
+    --rail-width: 0px;
+  }
+
   .sidebar {
     position: relative;
     inset: auto;
@@ -2648,6 +2777,51 @@ body:has(.reader[open]) {
     display: none;
   }
 
+  .study-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    margin-bottom: 4px;
+    padding-bottom: 4px;
+  }
+
+  .study-nav .scope-button {
+    font-size: 13px;
+  }
+
+  .study-nav .scope-button i, .study-nav .scope-button b,
+  .in-topic .scope-nav [data-scope]:not([data-scope="review"]) {
+    display: none;
+  }
+
+  .in-topic .study-nav {
+    margin: 0;
+    padding: 0;
+    border: none;
+  }
+
+  /* 专题阅读时，复用题库的待复习按钮，不再显示一整行题库筛选。 */
+  .in-topic .brand {
+    width: fit-content;
+  }
+
+  .in-topic .scope-nav {
+    position: absolute;
+    top: 12px;
+    right: 14px;
+    display: block;
+  }
+
+  .in-topic [data-scope="review"] {
+    flex-direction: row;
+    padding: 6px 10px;
+    color: var(--accent);
+    font-size: 13px;
+    background: var(--accent-soft);
+  }
+
+  .in-topic .sidebar-body {
+    padding-bottom: 6px;
+  }
+
   .scope-nav {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 4px;
@@ -2675,7 +2849,6 @@ body:has(.reader[open]) {
   }
 
   .workspace {
-    margin-left: 0;
     padding-right: 22px;
     padding-left: 22px;
   }
@@ -2745,6 +2918,12 @@ body:has(.reader[open]) {
     width: 7%;
   }
 
+}
+
+@media (max-width: 540px) {
+  .filters {
+    grid-template-columns: 1fr minmax(154px, 1fr);
+  }
 }
 
 @media (max-width: 520px) {
@@ -2856,14 +3035,6 @@ body:has(.reader[open]) {
     font-size: 13px;
   }
 
-  .select-wrap {
-    min-width: 0;
-  }
-
-  .select-wrap select {
-    font-size: 12px;
-  }
-
   .question-table th:nth-child(2), .question-table td:nth-child(2) {
     display: none;
   }
@@ -2968,6 +3139,13 @@ body:has(.reader[open]) {
     font-size: 12px;
   }
 
+}
+
+@media (max-width: 369px) {
+  body:not(.in-topic) .scope-nav .scope-button {
+    flex-direction: column;
+    padding: 5px 0;
+  }
 }
 
 @media (pointer: coarse) {
