@@ -1,9 +1,17 @@
-/* 交互图先于目录数据运行。图和两个变式都只向前读取模型产生的快照。 */
+/* 演示先于目录数据运行。前进和回退只读取模型产生的快照。 */
 (() => {
   "use strict";
   const $ = id => document.getElementById(id);
   if (!window.Lab) return;
   const { merge, coins, enumerate } = window.Lab;
+  for (const button of document.querySelectorAll("[data-go]")) {
+    button.onclick = () => {
+      const heading = $(button.dataset.go);
+      heading.tabIndex = -1;
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView();
+    };
+  }
 
   function player(id, title, body, source) {
     const box = $(id);
@@ -22,6 +30,7 @@
     let at, end, draw;
     function display(index) {
       at = Math.max(0, Math.min(index, end));
+      box.dataset.step = String(at);
       box.querySelector("small").textContent = `第 ${at} / ${end} 步`;
       const { graphic, caption, line } = draw(at);
       frame.innerHTML = graphic + `<p class="caption">${caption}</p>`;
@@ -109,47 +118,93 @@
   $("merge-input").addEventListener("change", compareMerges);
   compareMerges();
 
-  function coinFrame(s, ordered) {
+  function coinFrame(s, mode) {
     const graphic = `<div class="table" style="--cells:${s.dp.length}"><small>金额 i</small>${s.dp.map((_, i) => `<small>${i}</small>`).join("")}
       <small>dp[i]</small>${s.dp.map((x, i) =>
-        `<span class="${i === s.source ? "read" : i === s.i ? "write" : ""}">${x}</span>`).join("")}</div>`;
-    let caption = "初始化。金额 0 有一种空方案，其余金额还没有方案。";
+        `<span class="${i === s.source ? "read" : i === s.i && s.kind === "write" ? "write" : ""}">${x}</span>`).join("")}</div>`;
+    let caption = mode === "min" ? "金额 0 需要零枚。其余格的 0 暂时表示凑不出。"
+      : "金额 0 有一种空方案，其余金额还没有方案。";
     let line = "dp[0] =";
     if (s.kind === "skip") {
-      caption = `金额 ${s.i} 小于面额 ${s.w}，这种结尾不可行，跳过。`;
-      line = "continue";
+      const tooLarge = s.w > s.i;
+      caption = tooLarge ? `金额 ${s.i} 小于面额 ${s.w}，跳过，表格不变。`
+        : `用 ${s.w} 凑 ${s.i}，还差 ${s.source}。这一格目前不可达，跳过，不写入。`;
+      line = mode === "min" ? (tooLarge ? "continue-size" : "continue-empty") : "continue";
     } else if (s.kind === "write") {
-      const action = ordered ? `固定金额 ${s.i}，最后投入 ${s.w}` : `处理面额 ${s.w}，凑出 ${s.i}`;
-      caption = `${action}。从金额 ${s.source} 读到 ${s.read} 种，和原有的 ${s.old} 种相加，得到 <strong>${s.dp[s.i]}</strong> 种。`;
-      line = "dp[i] +=";
+      if (mode === "min") {
+        const candidate = s.read + 1;
+        caption = `凑 ${s.i}，最后投 ${s.w}。金额 ${s.source} 需要 ${s.read} 枚，接上这一枚共 ${candidate} 枚。` +
+          (s.old ? `和已有的 ${s.old} 枚取较小值，留下 <strong>${s.dp[s.i]}</strong> 枚。` : "这是第一种可行选择，直接写入。");
+        line = s.old ? "dp[i] = min(dp[i], dp[i-coin]+1)" : "dp[i] = dp[i-coin] + 1";
+      } else {
+        const action = mode === "order" ? `凑 ${s.i}，最后投入 ${s.w}` :
+          mode === "once" ? `只用这枚 ${s.w} 一次，凑 ${s.i}，读取上一轮` : `处理面额 ${s.w}，凑 ${s.i}`;
+        caption = `${action}。金额 ${s.source} 有 ${s.read} 种，和原有的 ${s.old} 种相加，得到 <strong>${s.dp[s.i]}</strong> 种。`;
+        line = "dp[i] +=";
+      }
     }
     return { graphic, caption, line };
   }
-  const startCoins = player("coins-demo", "组合 · 先固定面额", "<small>面额 1、2　/　目标 3　/　绿色为读取，橙色为写入</small>", "518");
-  const combo = coins([1, 2], 3, "combo");
-  startCoins(combo.steps.length, i => coinFrame(combo.steps[i], false));
 
-  const changeCoins = player("coins-change", "排列 · 先固定金额", `
-    <label class="picker">面额 1、2　目标
-      <select id="target">${[1, 2, 3, 4, 5].map(n => `<option${n === 3 ? " selected" : ""}>${n}</option>`).join("")}</select>
-    </label>`, "377");
-  function compareCoins() {
-    const target = Number($("target").value);
-    const order = coins([1, 2], target, "order");
-    const lists = ["combo", "order"].map((mode, index) => {
-      const all = enumerate([1, 2], target, mode);
-      return `<div><small>${index ? "记顺序" : "只看用量"} · ${all.length} 种</small>
-        <div>${all.map(a => `<code>${a.join("+")}</code>`).join(" ")}</div></div>`;
-    });
-    changeCoins(order.steps.length, i => {
-      const frame = coinFrame(order.steps[i], true);
-      frame.graphic = `<div class="ways">${lists.join("")}</div>` + frame.graphic;
-      if (i === order.steps.length - 1)
-        frame.caption += target < 3 ? " 这次两种计数相同，试试把目标改成 3。" : " 最后一格与上方独立列举的序列数一致。";
-      return frame;
-    });
+  const presets = ["1,2", "2,3", "1,3,4", "1"];
+  const targets = [1, 2, 3, 4, 5, 6];
+  const experiments = [
+    ["coins-demo", "组合 · 先固定面额", "combo", "518"],
+    ["coins-change", "序列 · 先固定金额", "order", "377"],
+    ["coins-min", "最少枚数 · 比较成本", "min", "322"],
+    ["coins-once", "限用一次 · 倒序更新", "once"]
+  ].map(([id, title, mode, source]) => {
+    const inputs = `<div class="picker">
+      <label>面额 <select data-values>${presets.map(v => `<option value="${v}">${v.replaceAll(",", "、")}</option>`).join("")}</select></label>
+      <label>目标 <select data-target>${targets.map(n => `<option>${n}</option>`).join("")}</select></label>
+      <small>四表联动</small></div>`;
+    const start = player(id, title, inputs, source);
+    const box = $(id);
+    const values = box.querySelector("[data-values]"), target = box.querySelector("[data-target]");
+    values.onchange = target.onchange = () => compareCoins({ values: values.value, target: Number(target.value) });
+    return { box, mode, start, values, target, code: box.querySelector(".code") };
+  });
+
+  function compareCoins(state = {}) {
+    const preset = presets.includes(state.values) ? state.values : presets[0];
+    const values = preset.split(",").map(Number);
+    const target = targets.includes(state.target) ? state.target : 4;
+    const results = [];
+    for (const demo of experiments) {
+      const { mode, start, code } = demo;
+      demo.values.value = preset;
+      demo.target.value = target;
+      const { steps, result } = coins(values, target, mode);
+      const all = enumerate(values, target, mode);
+      const answer = mode === "min" ? result === -1 ? "凑不出，返回 −1" : result + " 枚" : result + " 种";
+      results.push(result);
+      const saved = state.frames?.[mode];
+      if (code && saved) code.open = saved.open === true;
+      start(steps.length, i => {
+        const frame = coinFrame(steps[i], mode);
+        if (i === steps.length - 1) {
+          if (steps.length === 1) frame.caption = "所有面额都超过目标，金额循环没有执行。";
+          const list = all.map(a => `<code>${a.join("+")}</code>`).join(" ") || "无";
+          const name = mode === "min" ? "最短用量组合" : "独立枚举";
+          frame.caption += `<span class="ways"><strong>结果 · ${answer}</strong>　${name}　${list}</span>`;
+        }
+        return frame;
+      }, Number.isInteger(saved?.step) ? saved.step : 0);
+    }
+    const [combo, order, min, once] = results;
+    $("comparison").textContent = `用 ${values.join("、")} 凑 ${target}。不限次数时，组合有 ${combo} 种，记顺序有 ${order} 种，${min === -1 ? "凑不出，最少枚数返回 −1" : "最少用 " + min + " 枚"}。每种限用一次时，组合有 ${once} 种。`;
   }
-  $("target").addEventListener("change", compareCoins);
+  window.CoinsLesson = {
+    read() {
+      const first = experiments[0];
+      const frames = {};
+      for (const { mode, box, code } of experiments) {
+        frames[mode] = { step: Number(box.dataset.step), open: Boolean(code?.open) };
+      }
+      return { frames, values: first.values.value, target: Number(first.target.value) };
+    },
+    restore: compareCoins
+  };
   compareCoins();
 
   $("counter").innerHTML = ["combo", "plus"].map((mode, i) => {

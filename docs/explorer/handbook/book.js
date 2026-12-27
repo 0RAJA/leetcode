@@ -30,7 +30,12 @@
   const out = (href, text) => href
     ? `<a href="${esc(href)}" target="_blank" rel="noopener noreferrer">${esc(text)} ↗</a>`
     : `<small>${esc(text)}（本地改动）</small>`;
-  const lesson = id => ({ 148: "merge", 518: "coins", 377: "coins" })[id];
+  const pack = paths.find(path => path.id === "knapsack-state")?.steps || [];
+  const inPack = id => pack.some(step => step.id === id);
+  const lesson = id => id === "148" ? "merge" : inPack(id) ? "coins" : null;
+  const readerUrl = id => `../index.html#problem=${encodeURIComponent(id)}&path=knapsack-state&resumeReader=1`;
+  $("review-links").innerHTML = pack.map(({ id }) =>
+    `<a href="../index.html#problem=${encodeURIComponent(id)}&amp;path=knapsack-state&amp;from=coins">${esc(id)} · ${esc(byId.get(id)[0].title)}</a>`).join("");
   const name = section => section.title.replace(/^top 100$/i, "Top 100");
   const number = n => String(n).padStart(2, "0");
   const missing = `目录未能加载。<a href="">重新加载</a> 或 ${out(blob("2026/README.md"), "阅读原笔记")}。
@@ -44,8 +49,11 @@
       block.querySelector("div").textContent = "当前版本未提取到此函数，请查看原题文件。";
       continue;
     }
-    const lines = snip.code.split("\n").map(line => {
+    const lines = snip.code.split("\n").map((line, index, source) => {
       let prefix = line.trim().replace(/^(dummy :=|dp\[0\] =|dp\[i\] \+=).*/, "$1");
+      if (prefix === "continue" && block.dataset.source === "322") {
+        prefix = source[index - 1].includes("coin > i") ? "continue-size" : "continue-empty";
+      }
       // 合并循环内和接上余链各有一次相同赋值，用 Go 的缩进层级区分。
       if (/^\t\tcurrent\.Next = /.test(line)) prefix = "tail " + prefix;
       return `<span data-row="${esc(prefix)}" class="${block.dataset.active === prefix ? "lit" : ""}">${esc(line)}</span>`;
@@ -166,22 +174,28 @@
       ? `<pre>${esc(part.trimEnd().replace(/^\n/, ""))}</pre>`
       : `<div class="excerpt">${esc(part.trim()).replace(/`([^`\n]+)`/g, "<code>$1</code>")}</div>`).join("");
   }
-  function note(group, from, line) {
+  function note(group, from, line, params) {
     const e = group.find(x => x.section.title === from && x.line === line) ||
       group.find(x => x.section.title === from) || group[0];
     const nearby = entries.filter(x => x.section === e.section);
     const sources = files(e.id);
     const link = lesson(e.id);
+    const fromReader = link === "coins" && params.get("reader") === e.id;
+    const fromLesson = link === "coins" && params.get("fromLesson") === "1";
+    const suffix = fromReader ? "&amp;reader=" + encodeURIComponent(e.id) : fromLesson ? "&amp;resume=1" : "";
+    const toCode = "../index.html#problem=" + encodeURIComponent(e.id) +
+      (fromLesson ? "&amp;path=knapsack-state&amp;tab=solution&amp;from=coins" : "");
     const related = paths.filter(path => path.steps.some(step => step.id === e.id));
     const ordered = [e, ...group.filter(x => x !== e)];
     reader.innerHTML = `<p class="kicker"><a href="${url("section", e.section.title)}">← ${esc(name(e.section))}</a>
       <i></i>${e.kind === "problem" ? esc(e.id) : status(e)}</p>
       <h1>${esc(e.title)}</h1>
-      ${link ? `<a class="jump" href="#${link}">读交互讲解 · ${link === "merge" ? "归并排序与稳定性" : "组合与排列计数"} →</a>` : ""}
+      ${link ? `<a class="jump" href="#${link}${suffix}">${fromLesson ? "← 返回实验" : "读交互讲解 · " + (link === "merge" ? "归并排序与稳定性" : "背包与状态定义") + " →"}</a>` : ""}
+      ${fromReader ? `<a class="jump" href="${esc(readerUrl(e.id))}">返回题库阅读位置 →</a>` : ""}
       ${ordered.map(item => `<h2>我的笔记 · ${esc(name(item.section))}</h2>
         ${prose(item.note)}<p class="foot">${out(blob("2026/README.md", item.line), "原文 · 第 " + item.line + " 行")}</p>`).join("")}
       ${sources.length ? `<h2>我的实现</h2><p class="sources">
-        <a href="../index.html#problem=${encodeURIComponent(e.id)}">在题解库中阅读 →</a>
+        <a href="${toCode}">在题解库中阅读 →</a>
         ${sources.map(s => out(blob(s.path), (s.kind === "current" ? "当前" : "历史") + " · " + s.path.split("/").slice(-2).join("/"))).join("")}</p>`
         : e.kind === "concept" ? "" : `<p class="foot">${e.kind === "unresolved" ? "题号还需核对，暂不关联代码。" : "题库中暂未找到对应的代码记录。"}</p>`}
       ${related.map(p => comparison(p, e.id)).join("")}
@@ -190,23 +204,56 @@
         return item ? `<a href="${noteLink(item)}"><small>${label}</small>${esc(item.title)}</a>` : "<span></span>";
       }).join("")}</nav>`;
   }
+  // 只在离开实验时暂存。后退使用该历史条目，跨页的「返回实验」使用本标签页快照。
+  const lessonKey = "raja-leetcode-coins-v1";
+  let origin, lastVisit;
+  function remember() {
+    if ($("coins").hidden) return;
+    lastVisit = { origin, y: window.scrollY, lesson: window.CoinsLesson?.read(), exercise: window.Transfer?.read() };
+    try { history.replaceState({ coins: lastVisit }, ""); } catch (_) { /* 文件模式可能禁用历史 API。 */ }
+    try { sessionStorage.setItem(lessonKey, JSON.stringify(lastVisit)); } catch (_) { /* 仍可页内返回。 */ }
+  }
+  function previousVisit(params) {
+    if (history.state?.coins) return history.state.coins;
+    if (params.get("resume") !== "1") return null;
+    if (lastVisit) return lastVisit;
+    try { return JSON.parse(sessionStorage.getItem(lessonKey)); } catch (_) { return null; }
+  }
+  document.addEventListener("click", event => {
+    if (event.target.closest("a[href]")) remember();
+  });
+  window.addEventListener("pagehide", remember);
   function navigate(initial = false) {
     const hash = location.hash.slice(1) || "merge";
     if (hash === "content") return;
     const params = new URLSearchParams(hash);
-    const article = hash === "coins" || hash === "merge";
+    const coins = params.has("coins");
+    const article = coins || hash === "merge";
     $("merge").hidden = hash !== "merge";
-    $("coins").hidden = hash !== "coins";
+    $("coins").hidden = !coins;
     reader.hidden = article;
     const group = byId.get(params.get("note"));
     const section = data?.sections.find(s => s.title === (params.get("section") || params.get("from")));
-    if (!article) {
+    const visit = coins && previousVisit(params);
+    if (coins) {
+      if (visit) {
+        window.CoinsLesson?.restore(visit.lesson);
+        window.Transfer?.restore(visit.exercise);
+      }
+      origin = visit?.origin || params.get("reader");
+      const back = $("return-reader");
+      back.hidden = !inPack(origin);
+      if (!back.hidden) {
+        back.href = readerUrl(origin);
+        back.textContent = "← 返回第 " + origin + " 题的阅读位置";
+      }
+    } else if (!article) {
       if (!data) reader.innerHTML = missing;
-      else if (group) note(group, params.get("from"), Number(params.get("line")));
+      else if (group) note(group, params.get("from"), Number(params.get("line")), params);
       else if (section) chapter(section);
       else catalog(params);
     }
-    const active = article ? "#" + hash : section ? url("section", section.title) : "#catalog";
+    const active = coins ? "#coins" : article ? "#merge" : section ? url("section", section.title) : "#catalog";
     document.querySelectorAll("header nav a, aside a").forEach(a => {
       if (a.getAttribute("href") === active) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
@@ -216,6 +263,9 @@
       window.scrollTo(0, 0);
       $("content").focus({ preventScroll: true });
     }
+    if (Number.isFinite(visit?.y)) requestAnimationFrame(() => {
+      if (!$("coins").hidden) window.scrollTo(0, visit.y);
+    });
   }
   window.addEventListener("hashchange", () => navigate());
   navigate(true);

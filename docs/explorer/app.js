@@ -22,7 +22,25 @@
     archive: ["历史归档", "仅展示尚未整理到当前练习的历史题目；代码保留当时的样子。"],
     review: ["待复习", "给值得再想一次的题目，留一个位置。标记仅保存在当前浏览器。"],
   };
-  const query = new URLSearchParams(location.search);
+  const knapsackIds = new Set(paths.find(path => path.id === "knapsack-state")?.steps.map(step => step.id));
+  const readerKey = "raja-leetcode-reader-v1";
+  const readerTabs = ["problem", "solution"];
+  function savedReader(hash) {
+    const id = hash.get("problem");
+    if (!knapsackIds.has(id) || hash.has("from")) return null;
+    try {
+      const saved = hash.get("resumeReader") === "1"
+        ? JSON.parse(sessionStorage.getItem(readerKey)) : history.state?.reader;
+      if (saved?.id !== id || !readerTabs.includes(saved.tab) ||
+          !Array.isArray(saved.sequence?.ids) || !saved.sequence.ids.includes(id) ||
+          !saved.sequence.ids.every(key => byId.has(key)) || typeof saved.sequence.label !== "string" ||
+          !Number.isInteger(saved.sourceIndex) || !Number.isFinite(saved.scrollTop) ||
+          typeof saved.search !== "string" || !Number.isInteger(saved.page) || saved.page < 1) return null;
+      return saved;
+    } catch (_) { return null; }
+  }
+  const initialReader = savedReader(new URLSearchParams(location.hash.slice(1)));
+  const query = new URLSearchParams(initialReader?.search ?? location.search);
   const state = {
     scope: Object.hasOwn(scopes, query.get("scope")) ? query.get("scope") : "current",
     sort: ["recent", "id-asc", "id-desc"].includes(query.get("sort")) ? query.get("sort") : "recent",
@@ -31,11 +49,12 @@
     difficulty: query.get("difficulty") || "",
     record: query.get("record") || "",
     view: query.get("view") === "map" ? "map" : "list",
-    page: 1,
+    page: initialReader?.page ?? 1,
   };
   let reviews = new Set();
   let currentProblem = null;
-  const readerTabs = ["problem", "solution"];
+  let fromCoins = false;
+  let pendingScroll = 0;
   const recallDraftPrefix = "raja-leetcode-recall-draft-v1:";
   const recallDrafts = new Map();
   let currentTab = "problem";
@@ -449,7 +468,11 @@
     $("recall-draft").value = recallDrafts.get(id);
     $("recall-draft-status").textContent = "仅保存在当前浏览器。";
   }
+  $("reader-scroll").addEventListener("scroll", () => {
+    if ($("reader-scroll").scrollTop) pendingScroll = 0;
+  });
   function showTab(tab) {
+    pendingScroll = 0;
     currentTab = tab;
     for (const name of readerTabs) {
       const selected = name === tab;
@@ -458,7 +481,7 @@
       $(`${name}-panel`).hidden = !selected;
     }
     $("reader-scroll").scrollTop = 0;
-    if (["solution", "notes", "code"].includes(tab)) {
+    if (tab === "solution") {
       window.ExplorerAssets?.highlight($(`${tab}-panel`));
     }
     $("problem-dialog").classList.remove("outline-open");
@@ -521,6 +544,13 @@
     return { id: currentProblem.id, tab: currentTab, sequence: readingSequence,
       sourceIndex: Number($("source-select").value), scrollTop: $("reader-scroll").scrollTop };
   }
+  $("handbook-note").addEventListener("click", event => {
+    if (fromCoins || !knapsackIds.has(currentProblem?.id)) return;
+    const reader = { ...currentReadingPosition(), search: location.search, page: state.page };
+    try { history.replaceState({ reader }, ""); } catch (_) { /* File origin may restrict history. */ }
+    try { sessionStorage.setItem(readerKey, JSON.stringify(reader)); }
+    catch (_) { event.currentTarget.href = "handbook/index.html#note=" + reader.id; }
+  });
   function scrollQueueToCurrent() {
     const selected = $("reader-queue").querySelector('[aria-current="step"]');
     if (selected) $("reader-queue").scrollTop = selected.offsetTop - $("reader-queue").offsetTop - 56;
@@ -580,14 +610,13 @@
     status.hidden = true;
     $("copy-code").disabled = false;
     $("source-select").disabled = false;
-    // Only readers with a statement panel need to render a problem description.
-    if (typeof renderStatement === "function") renderStatement(problem);
-    const position = $("reader-scroll").scrollTop;
+    const scroll = $("reader-scroll");
+    const position = scroll.scrollTop || pendingScroll;
+    pendingScroll = 0;
+    renderStatement(problem);
     renderSource(Number($("source-select").value));
-    if (currentTab === "solution" || currentTab === "code") {
-      window.ExplorerAssets.highlight($(`${currentTab}-panel`));
-    }
-    $("reader-scroll").scrollTop = position;
+    if (currentTab === "solution") window.ExplorerAssets.highlight($("solution-panel"));
+    scroll.scrollTop = position;
   }
   $("retry-detail")?.addEventListener("click", () => {
     if (currentProblem) loadProblemFiles(currentProblem);
@@ -645,10 +674,10 @@
     renderSource(Number(select.value));
     loadProblemFiles(problem);
     const handbook = $("handbook-note");
-    if (handbook) {
-      handbook.hidden = !handbookIds.has(id);
-      handbook.href = "handbook/index.html#note=" + encodeURIComponent(id);
-    }
+    handbook.hidden = !fromCoins && !handbookIds.has(id) && !knapsackIds.has(id);
+    handbook.textContent = fromCoins ? "← 返回实验" : "手册笔记 ↗";
+    handbook.href = fromCoins ? "handbook/index.html#coins&resume=1"
+      : "handbook/index.html#note=" + encodeURIComponent(id) + (knapsackIds.has(id) ? "&reader=" + id : "");
     const external = safeExternal(problem.url);
     $("detail-problem-link").hidden = !external;
     if (external) $("detail-problem-link").href = external; else $("detail-problem-link").removeAttribute("href");
@@ -673,19 +702,23 @@
     showTab(tab);
     if (!$("problem-dialog").open) $("problem-dialog").showModal();
     $("detail-title").focus({ preventScroll: true });
-    $("reader-scroll").scrollTop = scrollTop;
+    // Wait for the statement/code to establish the scroll range on Pages.
+    if (problem.detailUrl) pendingScroll = scrollTop;
+    else $("reader-scroll").scrollTop = scrollTop;
     scrollQueueToCurrent();
     $("reader-toast").hidden = true;
     if (updateHash) {
       const url = new URL(location.href);
       const hash = new URLSearchParams({ problem: id });
       if (readingSequence.pathId) hash.set("path", readingSequence.pathId);
+      if (fromCoins) hash.set("from", "coins");
       url.hash = hash.toString();
       try { history.replaceState(null, "", url); } catch (_) { /* Details remain usable on restrictive file origins. */ }
     }
   }
   $("problem-dialog").addEventListener("close", () => {
     currentProblem = null;
+    fromCoins = false;
     problemTrail = [];
     $("problem-dialog").classList.remove("outline-open");
     $("toggle-reader-outline").setAttribute("aria-expanded", "false");
@@ -861,10 +894,17 @@
     document.body.removeAttribute("data-starting");
     document.querySelector(".sidebar-body").removeAttribute("inert");
   }
-  function openHash() {
+  function openHash(saved) {
     const hash = new URLSearchParams(location.hash.slice(1));
-    if (hash.has("problem")) { try { openProblem(hash.get("problem"), { updateHash: false, pathId: hash.get("path") }); } catch (_) { /* Ignore invalid deep links. */ } }
+    const id = hash.get("problem");
+    if (!byId.has(id)) return;
+    fromCoins = hash.get("from") === "coins";
+    openProblem(id, {
+      updateHash: Boolean(saved), pathId: hash.get("path"),
+      tab: saved?.tab ?? (hash.get("tab") === "solution" ? "solution" : "problem"),
+      sequence: saved?.sequence, sourceIndex: saved?.sourceIndex, scrollTop: saved?.scrollTop,
+    });
   }
-  window.addEventListener("hashchange", openHash);
-  openHash();
+  window.addEventListener("hashchange", () => openHash());
+  openHash(initialReader);
 })();

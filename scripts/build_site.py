@@ -4,6 +4,7 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 import shutil
 import tempfile
 
@@ -65,6 +66,21 @@ def package_index(site):
     index.write_text(html.replace(STYLESHEET, f"<style>\n{css}\n</style>"), encoding="utf-8")
 
 
+def package_handbook(site):
+    """The lesson markup and its scripts change together. Bypass stale browser entries on edits."""
+    index = site / "handbook/index.html"
+    if not index.exists():
+        return
+
+    def version(match):
+        content = (index.parent / match["name"]).read_bytes()
+        return match[0][:-1] + "?v=" + hashlib.sha256(content).hexdigest()[:16] + '"'
+
+    local = r'(?:src|href)="(?P<name>[-\w]+\.(?:js|css)|\.\./learning-paths\.js)"'
+    html = re.sub(local, version, index.read_text(encoding="utf-8"))
+    index.write_text(html, encoding="utf-8")
+
+
 def build_site(source: Path, target: Path) -> None:
     if target.is_symlink():
         raise ValueError(f"Refusing to replace symlink {target}")
@@ -80,6 +96,7 @@ def build_site(source: Path, target: Path) -> None:
         site = Path(work) / "site"
         shutil.copytree(source, site)
         package_index(site)
+        package_handbook(site)
         (site / MARKER).touch()
         if target.exists():
             shutil.rmtree(target)

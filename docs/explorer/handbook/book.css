@@ -71,7 +71,7 @@ summary { cursor: pointer; font-weight: 600; color: var(--green); }
 .practice { border-block: 1px solid var(--line); padding: 21px 0; margin-top: 36px; }
 .practice details { margin: 14px 0; }
 .practice details summary { font-weight: 500; }
-.compare, .ways, .toc, .inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.compare, .toc, .inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .compare { margin-block: 24px; font-size: 15px; }
 .compare > div { background: #edf2eb; padding: 19px; border-radius: 6px; }
 .compare > div + div { background: #f5ede1; }
@@ -129,8 +129,30 @@ button:disabled { opacity: .43; cursor: default; }
 .code pre { padding-inline: 0; background: #192e2c; color: #ecf4ed; }
 .code pre span { display: inline-block; padding-inline: 16px; min-width: 100%; }
 .code .lit { background: #42665c; color: #fff3b0; }
-.ways { margin: 0 0 14px; }
+.ways { display: block; margin-top: 12px; }
 .ways code { display: inline-block; font-size: 14px; }
+#coins .picker { flex-wrap: wrap; }
+#coins .picker label { white-space: nowrap; }
+#coins .picker small { margin-left: auto; }
+#return-reader { margin-bottom: 16px; }
+.example div:first-child code:nth-child(3), .example div + div code { color: var(--green); }
+.lesson-nav { display: flex; flex-wrap: wrap; gap: 4px 22px; border-block: 1px solid var(--line); }
+.lesson-nav button { margin: 0; padding-inline: 0; border: 0; background: none; color: var(--green); }
+.lesson-nav button:last-child { margin-left: auto; }
+#coins h2 { scroll-margin-top: 16px; }
+#transfer .controls { margin-top: 16px; }
+#transfer details { margin-top: 10px; }
+#transfer label { display: block; font-size: 15px; }
+#transfer textarea {
+  display: block; resize: vertical; width: 100%; padding: 12px; margin-top: 8px;
+  border: 1px solid #cbd4ca; border-radius: 7px; color: var(--ink); font: inherit;
+}
+.transfer-row { border-top: 1px solid var(--line); padding: 14px 0; }
+#transfer .transfer-row label { display: grid; grid-template-columns: 1fr 5em; gap: 12px; align-items: center; }
+.transfer-row input { width: 100%; font: 16px var(--mono); text-align: center; }
+.transfer-row [aria-invalid="true"] { border-color: var(--rust); }
+.transfer-row small { display: block; color: var(--green); }
+.transfer-row:has([aria-invalid="true"]) small { color: var(--rust); }
 .table { display: grid; grid-template-columns: 60px repeat(var(--cells), minmax(0, 1fr)); text-align: center; }
 .table span { background-color: #eff0eb; margin: auto; }
 .table .read { background-color: #dfeee5; border-color: #377564; }
@@ -180,6 +202,7 @@ button:disabled { opacity: .43; cursor: default; }
   main { padding-top: 18px; }
 }
 @media (max-width: 620px) {
+  .lesson-nav { column-gap: 12px; }
   .wrap { padding-inline: 19px; }
   .bar { min-height: 61px; gap: 6px; }
   .brand { font-size: 19px; gap: 7px; }

@@ -34,8 +34,24 @@ for (let mask=1; mask<64; mask++) {
       const {steps,result} = Lab.coins(values,t,mode);
       const all = Lab.enumerate(values,t,mode);
       assert.equal(result, mode==="min" ? (all.length ? all[0].length : -1) : all.length);
+      if (mode === "min") {
+        assert.deepEqual(steps[0].dp, Array(t + 1).fill(0));
+        assert.equal(steps.length, 1 + t * values.length);
+      }
       for (let i=1;i<steps.length;i++) {
         const s=steps[i], before=steps[i-1].dp;
+        if (mode === "min") {
+          assert.equal(s.i, Math.floor((i - 1) / values.length) + 1);
+          assert.equal(s.w, values[(i - 1) % values.length]);
+          assert.equal(s.source, s.i - s.w);
+          // 面额过大与正金额不可达都跳过。恰好用一枚时，来源 0 可用。
+          if (s.source < 0 || (s.source > 0 && before[s.source] === 0)) {
+            assert.equal(s.kind, "skip");
+          } else {
+            assert.equal(s.kind, "write");
+            assert.equal(s.dp[s.i], Math.min(before[s.i] || Infinity, before[s.source] + 1));
+          }
+        }
         assert.equal(s.read,before[s.i-s.w]);
         assert.equal(s.old,before[s.i]);
         if (s.kind==="skip") assert.deepEqual(s.dp,before);
@@ -44,6 +60,22 @@ for (let mask=1; mask<64; mask++) {
       checks++;
     }
   }
+}
+// 同一输入下依次核验 518、377、322 和每种仅用一次的变式。
+for (const [values, target, answers] of [
+  [[1,2], 3, [2,3,2,1]],
+  [[1,2], 4, [3,5,2,0]],
+  [[2], 0, [1,1,0,1]],
+  [[2], 3, [0,0,-1,0]],
+  [[2,3], 10, [2,7,4,0]],
+  [[2,3,5], 8, [3,6,2,1]],
+]) {
+  const modes = ["combo", "order", "min", "once"];
+  assert.deepEqual(modes.map(mode => Lab.coins(values, target, mode).result), answers);
+  assert.deepEqual(modes.map(mode => {
+    const paths = Lab.enumerate(values, target, mode);
+    return mode === "min" ? (paths.length ? paths[0].length : -1) : paths.length;
+  }), answers);
 }
 for (const [mode,values,target] of [["plus",[1],1],["once",[1],2],["order",[1,2],3]]) {
   assert.deepEqual(Lab.smallestDifference(mode),{values,target});

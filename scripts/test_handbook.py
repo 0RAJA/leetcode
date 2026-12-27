@@ -93,7 +93,7 @@ class HandbookTests(unittest.TestCase):
         self.assertEqual(len(items), len(list(catalog.note_entries("\n".join(lines)))))
         self.assertTrue(all(lines[item["line"] - 1].split(".", 1)[0].isdigit() for item in items))
         self.assertLessEqual(set(data["sources"]), {item["id"] for item in items if item["kind"] == "problem"})
-        # The walkthrough explains stability and the two different loop orders.
+        # Match executable lines in order, including both continue branches in 322.
         anchors = {
             "148": ("if left.Val <= right.Val {", "current.Next = left", "left = left.Next",
                     "current.Next = right", "right = right.Next", "if left != nil {",
@@ -102,6 +102,12 @@ class HandbookTests(unittest.TestCase):
                     "if dp[i-coin] == 0 {", "continue", "dp[i] += dp[i-coin]"),
             "377": ("dp[0] = 1", "for i := 1; i <= target; i++ {", "for _, num := range nums {",
                     "if i < num {", "continue", "dp[i] += dp[i-num]"),
+            "322": ("if amount == 0 {", "return 0", "dp := make([]int, amount+1)", "dp[0] = 0",
+                    "for i := 1; i <= amount; i++ {", "for _, coin := range coins {",
+                    "if coin > i {", "continue", "if i != coin && dp[i-coin] == 0 {", "continue",
+                    "if dp[i] == 0 {", "dp[i] = dp[i-coin] + 1", "} else {",
+                    "dp[i] = min(dp[i], dp[i-coin]+1)", "if dp[amount] == 0 {", "return -1",
+                    "return dp[amount]"),
         }
         self.assertEqual(set(data["snippets"]), set(anchors), "示例函数缺失，请核对手册讲解和代码")
         for identity, snippet in data["snippets"].items():

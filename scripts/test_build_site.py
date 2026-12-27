@@ -77,6 +77,24 @@ body {{ color: red }}
                 source["code"] = code
         self.assertEqual(data, self.data)
 
+    def test_lesson_cache_keys_follow_contents_and_keep_navigation(self):
+        raw = ('<link rel="stylesheet" href="book.css"><script defer src="../learning-paths.js"></script>'
+               '<script defer src="route.js"></script><a href="../index.html#problem=518">518</a>')
+        index = self.source / "handbook/index.html"
+        index.write_text(raw)
+        style = self.source / "handbook/book.css"
+        style.write_text("body {}")
+        self.build()
+        output = self.site / "handbook/index.html"
+        first = output.read_text()
+        self.assertEqual(first.count("?v="), 3)
+        self.assertIn('../index.html#problem=518"', first)
+        style.write_text("body {color: red}")
+        self.build()
+        self.assertNotEqual(first, output.read_text())
+        self.assertEqual(first.split("<script")[1:], output.read_text().split("<script")[1:])
+        self.assertEqual(index.read_text(), raw)
+
     def test_rebuild_removes_only_obsolete_hashes(self):
         bundle, data = self.build()
         self.assertEqual(self.build(), (bundle, data))

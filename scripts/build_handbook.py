@@ -12,7 +12,7 @@ import build_catalog as catalog
 
 
 OUTPUT = "docs/explorer/handbook/route.js"
-FUNCTIONS = {"148": "mergeSortedLists", "518": "change", "377": "combinationSum4"}
+FUNCTIONS = {"148": "mergeSortedLists", "518": "change", "377": "combinationSum4", "322": "coinChange"}
 CONCEPTS = {"二叉树的递归遍历", "二叉树的递归遍历-栈实现"}
 # Historical wording in the route differs from the editor's metadata.
 ALIASES = {"19": "删除链表的倒数第N个节点", "53": "最大子数组和", "160": "链表相交",
