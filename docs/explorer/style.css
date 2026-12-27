@@ -1001,6 +1001,55 @@ button.topic-tag:hover {
   text-decoration: underline;
 }
 
+[data-starting] .index-section, [data-starting] .main-footer {
+  visibility: hidden;
+}
+
+#catalog-status, #detail-status {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 18px 0;
+  padding: 14px 18px;
+  color: #52637c;
+  background: var(--accent-soft);
+  border-radius: 6px;
+  font-size: 14px;
+}
+
+#catalog-status.load-error {
+  color: #7c5d32;
+  background: #fff7e9;
+}
+
+#catalog-status a, #handbook-note {
+  color: var(--accent);
+  font-size: 13px;
+}
+
+#detail-status {
+  margin: 12px 20px;
+  padding-block: 8px;
+}
+
+@media (max-width: 540px) {
+  .topbar > span {
+    display: none;
+  }
+
+  #random-review {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .topbar > div {
+    width: 100%;
+    justify-content: space-between;
+    gap: 8px;
+  }
+}
+
 /* Relationships: a readable route between actual questions. */
 #relationship-map {
   margin-top: 20px;

@@ -44,5 +44,8 @@ progress.md
 __pycache__/
 *.pyc
 
+# Generated from the current 2026 reading list, also rebuilt before Pages packaging.
+/docs/explorer/handbook/route.js
+
 # Local debug and planning notes
 debug/

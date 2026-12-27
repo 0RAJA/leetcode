@@ -76,12 +76,61 @@ python scripts/build_catalog.py
 
 用浏览器打开 `docs/explorer/index.html`。生成脚本只读取 Git 已跟踪的相关文件，不扫描缓存；无需安装前端依赖。
 
+### 2026 交互手册
+
+在仓库根目录运行以下命令，再用浏览器打开 [手册](explorer/handbook/index.html) 或 [练习目录](explorer/handbook/index.html#catalog)。手册入口与复习导航各自独立。手册有自己的年度目录，无需加载完整题库。
+
+```bash
+python3 scripts/build_handbook.py
+python3 scripts/build_handbook.py --check
+```
+
+新增练习仍写到 [2026/README.md](../2026/README.md)。每个章节用 Markdown 标题，每条记录用顶格编号、公开题号和题名。下面的例子会保留两次阅读位置，共用一份实现。
+
+```markdown
+# 数组
+
+1. 704 二分查找
+
+   左闭右开，右端点本身不参与比较。
+
+# 再读
+
+1. 704 二分查找
+
+   把目标放在最后一格，检查每轮是否都在缩小区间。
+```
+
+- 原文件决定顺序和范围。裸标题、TODO 和没有代码的笔记也保留。可在目录筛选多次出现、待补笔记和待核对代码。题号或平台存疑时先保留原文，核对后再修正来源。
+- 代码关联复用题库生成器和 Git 已跟踪的路径。新增题解纳入 Git 后，再运行两个生成器以同步本地题解库和手册。只有独立笔记或代码、未进入年度清单的题不会自动加入手册。原有提交前校验仍独立执行。
+- `docs/explorer/handbook/route.js` 是忽略的构建产物，含本版笔记、来源路径和讲解所用的函数。Pages 打包前自动生成，无须提交。已提交的原文链接定位至构建时的版本，本地改动显示标记，避免行号指向旧内容。
+- 导读维护在 `handbook/book.js` 的 `guides`，章节没有导读也能显示。比较路径沿用 `docs/explorer/learning-paths.js`，仅显示全部题目都在年度清单内的路径。讲解正文、演示和计算模型分别在 `docs/explorer/handbook/` 下的 `index.html`、`lessons.js` 与 `model.js`。新增记录无需改这些文件。
+- 修改讲解对应的 Go 代码后，运行下方测试并复核高亮与状态转移。可用 `node docs/handbook-study/check_model.cjs` 做有限枚举。枚举和源码锚点不能代替对新算法的正确性检查。
+
+### 预览与 Pages 相同的加载方式
+
+在仓库根目录依次运行，完成后用浏览器打开 `.cache/pages/index.html`。可直接打开本地文件，也可以在这个目录启动静态服务。打包脚本会替换上一次构建的整个目录，请勿在其中维护源文件。
+
+```bash
+python3 scripts/build_catalog.py
+python3 scripts/build_handbook.py
+python3 scripts/build_site.py
+```
+
+直接打开 `docs/explorer/index.html` 仍使用完整的 `data.js`，便于离线阅读和调试。Pages 上传 `.cache/pages`。性能对比请使用打包版。
+
+- 打包器把 `style.css` 内联到首页，并将标记区间替换为一个带内容指纹的索引脚本。索引保留笔记搜索、排序、题解版本路径和手册关联题号。调整首页依赖时一并核对 `scripts/build_site.py` 的 `SCRIPTS` 顺序和 HTML 标记。
+- 打开题目才请求 `details/` 下对应的题面和各版代码。高亮库在查看含代码的内容时加载，失败仍可看纯文本。手册目录继续使用 `handbook/route.js`，构建时只把有关联代码的题号带给题库。
+- 原有 `data.js` 随站保留，用于兼容旧页面。提交钩子和索引回写流程不需要维护新的分片。遇到旧标签页中某题详情持续失败，可刷新索引再打开，部署后旧指纹文件可能已经移除。
+
+### 生成器与导航测试
+
 修改导航或生成脚本后，运行：
 
 ```bash
 python scripts/build_catalog.py --check
 python -m unittest discover -s scripts -p "test_*.py"
-node --test scripts/study-model.test.cjs
+node --test scripts/study-model.test.cjs scripts/assets.test.cjs
 ```
 
 `--check` 只检查是否过期，不写文件；若提示过期，重新生成。Actions 也会运行这些检查。题解代码另跑改动包的 Go 测试。

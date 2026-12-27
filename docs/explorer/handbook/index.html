@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf9f5">
+  <title>归并排序与稳定性 · 2026 算法手册</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="book.css">
+  <script defer src="model.js"></script>
+  <script defer src="lessons.js"></script>
+  <script defer src="route.js"></script>
+  <script defer src="../learning-paths.js"></script>
+  <script defer src="book.js"></script>
+</head>
+<body>
+  <a href="#content" class="skip">跳到正文</a>
+  <header><div class="wrap bar">
+    <a href="#merge" class="brand">
+      <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true">
+        <path d="M3 6Q10 5 16 10Q22 5 29 6V24Q22 23 16 28Q10 23 3 24Z" fill="#14594e"/>
+        <path d="M16 10V28M7 12L12 14M7 17L12 19M20 14L25 12M20 19L25 17" stroke="#faf9f5" stroke-width="1.5"/>
+      </svg>算法手册 <small>2026</small>
+    </a>
+    <nav aria-label="主导航"><a href="#catalog">练习目录</a><a href="../index.html">题解库 ↗</a></nav>
+  </div></header>
+  <div class="wrap layout">
+    <aside aria-label="手册章节">
+      <p class="label">交互讲解</p>
+      <nav id="articles" aria-label="交互讲解">
+        <a href="#merge"><span>01</span>归并排序与稳定性</a>
+        <a href="#coins"><span>02</span>组合与排列计数</a>
+      </nav>
+      <div class="index-nav">
+        <a class="label" href="#catalog">2026 练习目录 <span>→</span></a>
+        <nav id="chapters" aria-label="原笔记章节">正在整理目录…</nav>
+      </div>
+    </aside>
+    <main id="content" tabindex="-1">
+      <article id="merge">
+        <p class="kicker">归并排序 <i></i> 148 · 排序链表</p>
+        <h1>相同的值，谁排在前面？</h1>
+        <p class="lead">两笔同价的订单，先到的那笔原来排在前面。按价格重新排序后，如果所有同价订单都保持原来的先后，就叫<strong>稳定排序</strong>。</p>
+        <h2>从两段有序的链表开始</h2>
+        <p>把链表从中间断开，左右两段各自排序，再合起来。对每一段重复这个过程，直到只剩一个节点，它天然有序。现在放大看最后一次合并。</p>
+        <p>两段都从小到大排好了，剩下的最小值只能在两个段首。每次接走较小的一个，就能让输出一直有序。<strong>如果两个段首相等，先取左边</strong>，因为切开之前，左段的节点都在右段之前。</p>
+        <div id="merge-demo" class="demo">左段 1ᴬ、3ᴮ、5ᶜ，右段 2ᴰ、3ᴱ、4ᶠ。两个 3 相等时，先接入 B，再接入 E。</div>
+        <h2>把等号放回自己的代码里</h2>
+        <p>我的第 148 题先判断能不能接左节点，手册里的数组实现先判断是否要取右边。比较方向换了，相等时走的分支也换了。</p>
+        <div class="compare">
+          <div><small>148 · 链表归并</small><code>left.Val &lt;= right.Val</code>相等时判断成立，取左边。</div>
+          <div><small>手册 · 数组归并</small><code>nums[r] &lt; nums[l]</code>相等时进入 else，仍取左边。</div>
+        </div>
+        <p class="sources"><a href="#note=148">读我的第 148 题笔记 →</a><a href="https://blog.humraja.top/algorithms-and-data-structures-26nugm/#归并排序" target="_blank" rel="noopener noreferrer">博客里的数组实现 ↗</a></p>
+        <h2>只改相等时的选择</h2>
+        <p>把链表条件的 <code>&lt;=</code> 换成 <code>&lt;</code>，相等时就会先接右边。数值依旧有序，身份的先后却可能改变。对照两次输出，看看它们从哪一步分开。</p>
+        <div id="merge-change" class="demo"></div>
+        <h2>这条保证从哪里来</h2>
+        <p>同一段里的相等节点不会互相超车，因为我们只取段首。分散在两段的相等节点由左侧优先保证顺序。一个节点时这条性质天然成立，逐层合并就能把它保留到整条链表。</p>
+        <p>每层共处理 <code>n</code> 个节点，平分后约有 <code>log₂ n</code> 层，总时间为 <code>O(n log n)</code>。手册的数组实现需要线性临时空间。我的链表实现复用节点，单次合并只用常数个指针，递归仍占 <code>O(log n)</code> 栈。要把辅助空间压到常数，可以从长度 1 开始逐轮成对合并。</p>
+        <h2>用在订单上，还要看数据从哪来</h2>
+        <p>同一条按到达时间排列的队列，切成连续两段后可以沿用左侧优先。两个独立分片的左、右位置没有时间含义。若一定要按全局到达顺序打破平局，需要给订单保留可比较的全局序号。</p>
+        <details class="practice"><summary>自己推一遍 · 从两路变成多路</summary>
+          <p>三个分片都只有一笔同价订单，按 A、B、C 进入小顶堆。只比较价格，能保证按 A、B、C 出堆吗？试着画出第一次弹出后的堆。</p>
+          <details><summary>展开一种验证方法</summary><p>一种合法的实现会让末尾的 C 补到堆顶。它和 B 同价，无须下沉，于是输出 A、C、B。若要保序，可以把原始序号作为第二比较键，并确保各路输入也按同一规则有序。</p></details>
+          <a href="#note=23">对照第 23 题的实现 →</a>
+        </details>
+        <a class="next" href="#coins">下一篇　组合与排列计数 <span>→</span></a>
+      </article>
+
+      <article id="coins" hidden>
+        <p class="kicker">动态规划 <i></i> 518 · 零钱兑换 II</p>
+        <h1>先说清楚，一种方案是什么</h1>
+        <p class="lead">用面额 1 和 2 凑出 3，每种都能反复使用。如果只看最后拿了几枚，<strong>1 + 2 和 2 + 1 是同一种方案</strong>。另一种方案是 1 + 1 + 1。</p>
+        <h2>按面额一层层放宽选择</h2>
+        <p>处理面额 2 时，把方案分成两组。一组不用 2，沿用原来的计数。另一组至少用一枚 2，拿掉一枚后，恰好对应凑出剩余金额的每一种方案。两组互不重叠，因此可以相加。</p>
+        <p>用 <code>dp[i]</code> 表示只用已经处理过的面额，凑出金额 <code>i</code> 的组合数。凑出 0 可以什么都不拿，所以 <code>dp[0] = 1</code>。每种面额从小金额向大金额更新，刚算好的格子允许再次用到这一面额。</p>
+        <div class="demo" id="coins-demo">先用面额 1，状态为 [1, 1, 1, 1]。再加入面额 2，状态变为 [1, 1, 2, 2]。</div>
+        <p class="sources"><a href="#note=518">读我的第 518 题笔记 →</a></p>
+        <h2>现在，记录投币的先后</h2>
+        <p>保持面额、目标和可重复使用的条件，只改变记录方式。以 1 结尾和以 2 结尾的序列要分开算。于是固定金额，枚举<strong>最后一枚</strong>，每种结尾都可以接在更小金额的全部序列后面。</p>
+        <div class="demo" id="coins-change"></div>
+        <p>两个循环都在做加法，格子的含义已经变了。第 518 题的一轮结束时，只允许使用前几种面额。第 377 题的一轮结束时，对这个金额的所有结尾都已经考虑完毕。两种写法都用 <code>O(面额数 × 目标金额)</code> 时间和 <code>O(目标金额)</code> 额外空间。</p>
+        <p class="sources"><a href="#note=377">对照第 377 题的笔记和实现 →</a></p>
+        <h2>对照笔记里多出来的 1</h2>
+        <p>第 518 题的笔记和 Go 注释里有 <code>+ 1</code>，可执行语句里没有。我们保留原文，用最小的例子分别运行这两种更新。</p>
+        <div id="counter" class="compare"></div>
+        <p>只有面额 1，凑出 1 只有一种拿法。给空方案接上一枚硬币，得到的就是这一种，额外加 1 会再算一次。这能区分两条式子，无法判断当初写下注释的原因。</p>
+        <details class="practice"><summary>自己推一遍 · 每种面额只剩一枚</summary>
+          <p>只有一枚面额 1 的硬币，目标 2。若从小到大更新，算金额 2 时，读到的金额 1 来自哪一轮？怎样让它只读上一轮？</p>
+          <details><summary>看反例和推导</summary><p>正向更新会先写出 <code>dp[1] = 1</code>，再用这一格写出 <code>dp[2] = 1</code>，同一枚硬币被用了两次。改成从大到小，金额 2 先读到旧的 0。再看 416 和 494，保留这条读取规则，分别换成“能不能”和“有几种”。</p></details>
+          <p class="sources"><a href="#note=416">416 · 分割等和子集</a><a href="#note=494">494 · 目标和</a><a href="#note=322">322 · 改求最少枚数</a></p>
+        </details>
+        <a class="next" href="#catalog">回到 2026 练习目录 <span>→</span></a>
+      </article>
+      <section id="reader" hidden></section>
+      <noscript>启用 JavaScript 后可运行演示、查找笔记和切换章节。<a href="https://github.com/0RAJA/leetcode/blob/master/2026/README.md">阅读原笔记</a></noscript>
+    </main>
+  </div>
+</body>
+</html>

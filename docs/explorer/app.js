@@ -3,13 +3,13 @@
   "use strict";
   const $ = (id) => document.getElementById(id);
   const data = window.LEETCODE_DATA;
-  if (!data || !Array.isArray(data.problems)) {
-    $("load-error").hidden = false;
-    $("load-error").textContent = "题目索引尚未生成。请先运行仓库的索引生成脚本，再打开此页。";
+  if (!data || !Array.isArray(data.problems) || !window.StudyModel) {
+    window.catalogFailed?.();
     return;
   }
   const problems = data.problems;
   const byId = new Map(problems.map((problem) => [problem.id, problem]));
+  const handbookIds = new Set(data.handbookIds);
   const paths = window.LEETCODE_PATHS?.paths || [];
   const model = window.StudyModel;
   const summary = model.catalogSummary(problems);
@@ -458,6 +458,9 @@
       $(`${name}-panel`).hidden = !selected;
     }
     $("reader-scroll").scrollTop = 0;
+    if (["solution", "notes", "code"].includes(tab)) {
+      window.ExplorerAssets?.highlight($(`${tab}-panel`));
+    }
     $("problem-dialog").classList.remove("outline-open");
     $("toggle-reader-outline").setAttribute("aria-expanded", "false");
   }
@@ -470,6 +473,11 @@
   }
   function renderSource(index) {
     const source = currentProblem.sources[index] || currentProblem.sources[0];
+    if (currentProblem.detailUrl) {
+      $("source-path").textContent = source.path;
+      $("source-code").textContent = "";
+      return;
+    }
     highlightCode($("source-code"), source.code || "// 此版本暂无可显示的代码，请通过右侧链接查看原始文件。");
     $("source-code").parentElement.scrollTop = 0;
     $("source-code").parentElement.scrollLeft = 0;
@@ -541,6 +549,49 @@
       container.append(button);
     }
   }
+  // The full offline catalog already has code. Pages retrieves only the opened
+  // problem, without blocking its notes, reading queue or personal draft.
+  let detailRequest = 0;
+  async function loadProblemFiles(problem) {
+    const status = $("detail-status");
+    const request = ++detailRequest;
+    if (!status) return;
+    const retry = $("retry-detail");
+    const pending = Boolean(problem.detailUrl);
+    status.hidden = !pending;
+    retry.hidden = true;
+    $("copy-code").disabled = pending;
+    $("source-select").disabled = pending;
+    if (!pending) return;
+    $("statement-body")?.replaceChildren();
+    $("source-code").textContent = "正在读取代码…";
+    status.querySelector("span").textContent = "正在加载这道题的内容…";
+    const isCurrent = () => currentProblem === problem && request === detailRequest;
+    try {
+      await window.ExplorerAssets.loadDetail(problem);
+    } catch (_) {
+      if (!isCurrent()) return;
+      status.querySelector("span").textContent = "详情加载失败，可重试或刷新页面获取最新索引。";
+      $("source-code").textContent = "代码暂时无法加载。";
+      retry.hidden = false;
+      return;
+    }
+    if (!isCurrent()) return;
+    status.hidden = true;
+    $("copy-code").disabled = false;
+    $("source-select").disabled = false;
+    // Only readers with a statement panel need to render a problem description.
+    if (typeof renderStatement === "function") renderStatement(problem);
+    const position = $("reader-scroll").scrollTop;
+    renderSource(Number($("source-select").value));
+    if (currentTab === "solution" || currentTab === "code") {
+      window.ExplorerAssets.highlight($(`${currentTab}-panel`));
+    }
+    $("reader-scroll").scrollTop = position;
+  }
+  $("retry-detail")?.addEventListener("click", () => {
+    if (currentProblem) loadProblemFiles(currentProblem);
+  });
   function renderAttempt() {
     const attempt = currentProblem && attempts[currentProblem.id];
     $("rate-again").setAttribute("aria-pressed", String(attempt?.result === "needs-practice"));
@@ -592,6 +643,12 @@
     problem.sources.forEach((source, index) => select.add(new Option(`${source.kind === "current" ? "当前练习" : "历史版本"} · ${source.path}`, String(index))));
     select.value = String(problem.sources[sourceIndex] ? sourceIndex : 0);
     renderSource(Number(select.value));
+    loadProblemFiles(problem);
+    const handbook = $("handbook-note");
+    if (handbook) {
+      handbook.hidden = !handbookIds.has(id);
+      handbook.href = "handbook/index.html#note=" + encodeURIComponent(id);
+    }
     const external = safeExternal(problem.url);
     $("detail-problem-link").hidden = !external;
     if (external) $("detail-problem-link").href = external; else $("detail-problem-link").removeAttribute("href");
@@ -799,6 +856,11 @@
     notice.hidden = false;
   }
   render();
+  if ($("catalog-status")) {
+    $("catalog-status").hidden = true;
+    document.body.removeAttribute("data-starting");
+    document.querySelector(".sidebar-body").removeAttribute("inert");
+  }
   function openHash() {
     const hash = new URLSearchParams(location.hash.slice(1));
     if (hash.has("problem")) { try { openProblem(hash.get("problem"), { updateHash: false, pathId: hash.get("path") }); } catch (_) { /* Ignore invalid deep links. */ } }
